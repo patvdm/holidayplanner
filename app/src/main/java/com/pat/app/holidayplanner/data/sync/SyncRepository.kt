@@ -109,6 +109,7 @@ class SyncRepository(
                     Log.d(TAG, "merged ${table.merge(rows)} of ${rows.size} rows into $sheetName")
                 }
             }
+            result.circleIds?.let { mine -> tables.all.forEach { it.keepOnly(mine) } }
             syncStateDao.upsert(SyncStateEntity(lastServerTime = result.serverTime))
         }
         return Result.success(Unit)

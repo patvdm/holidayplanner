@@ -7,6 +7,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.pat.app.holidayplanner.data.local.AppDatabase
 import com.pat.app.holidayplanner.data.local.TripItemEntity
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.repo.LocalWriter
 import com.pat.app.holidayplanner.data.repo.TripRepository
 import com.pat.app.holidayplanner.data.sync.RoomTransactor
@@ -40,7 +41,8 @@ class TripStopViewModelTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
-        val writer = LocalWriter(AppPreferences(context), { 1_000L }, SyncScheduler(context))
+        val session = SessionStore(context)
+        val writer = LocalWriter(AppPreferences(context), { 1_000L }, SyncScheduler(context), session, db.circleDao())
         trips = TripRepository(db.tripDao(), db.tripItemDao(), db.cascadeDao(), RoomTransactor(db), writer)
         itemId = runBlocking {
             val tripId = trips.add("Cape Town", countryId = "", startDate = "2026-12-01", endDate = "2026-12-08")

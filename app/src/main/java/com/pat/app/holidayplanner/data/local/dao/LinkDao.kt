@@ -64,4 +64,7 @@ interface LinkDao : SyncDao<LinkEntity> {
 
     @Query("UPDATE links SET dirty = 0 WHERE id = :id AND updatedAt = :updatedAt")
     override suspend fun clearDirty(id: String, updatedAt: Long)
+
+    @Query("DELETE FROM links WHERE circleId NOT IN (:circles)")
+    override suspend fun dropOutside(circles: List<String>)
 }

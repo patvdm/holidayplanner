@@ -180,4 +180,7 @@ interface SpotDao : SyncDao<SpotEntity> {
 
     @Query("UPDATE spots SET dirty = 0 WHERE id = :id AND updatedAt = :updatedAt")
     override suspend fun clearDirty(id: String, updatedAt: Long)
+
+    @Query("DELETE FROM spots WHERE circleId NOT IN (:circles)")
+    override suspend fun dropOutside(circles: List<String>)
 }

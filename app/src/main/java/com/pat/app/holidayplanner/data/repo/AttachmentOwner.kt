@@ -4,6 +4,7 @@ import com.pat.app.holidayplanner.data.local.CityEntity
 import com.pat.app.holidayplanner.data.local.CountryEntity
 import com.pat.app.holidayplanner.data.local.LinkEntity
 import com.pat.app.holidayplanner.data.local.SpotEntity
+import com.pat.app.holidayplanner.data.local.dao.CircleDao
 
 /** What a photo or a link hangs on. Exactly one of the three ids is set. */
 data class AttachmentOwner(
@@ -13,6 +14,13 @@ data class AttachmentOwner(
 ) {
     /** A file name for an uploaded photo, so the backend folder says what each picture is of. */
     val fileStem: String get() = spotId.ifEmpty { cityId }.ifEmpty { countryId }
+
+    /** The circle of whatever this hangs on, which is the circle a new photo or link on it goes into. */
+    suspend fun circle(circles: CircleDao): String? = when {
+        spotId.isNotEmpty() -> circles.ofSpot(spotId)
+        cityId.isNotEmpty() -> circles.ofCity(cityId)
+        else -> circles.ofCountry(countryId)
+    }
 
     companion object {
         fun of(link: LinkEntity): AttachmentOwner = AttachmentOwner(link.spotId, link.cityId, link.countryId)

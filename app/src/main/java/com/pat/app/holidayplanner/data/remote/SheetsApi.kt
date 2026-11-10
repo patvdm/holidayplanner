@@ -4,6 +4,10 @@ import android.util.Base64
 import android.util.Log
 import com.pat.app.holidayplanner.BuildConfig
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.data.prefs.SessionStore
+import com.pat.app.holidayplanner.data.prefs.signInEnabled
+import com.pat.app.holidayplanner.domain.Circle
+import com.pat.app.holidayplanner.domain.Circles
 import com.pat.app.holidayplanner.domain.OpeningHours
 import com.pat.app.holidayplanner.domain.UsageKey
 import io.ktor.client.HttpClient
@@ -50,6 +54,18 @@ private const val ATTEMPTS = 2
 /** The backend the app talks to: BuildConfig values unless overridden in Settings → Advanced. */
 data class BackendConfig(val url: String, val secret: String, val overridden: Boolean)
 
+/** What the backend answers to a sign-in: this phone's session, who it is, and their circles. */
+data class SignedIn(
+    val session: String,
+    val userId: String,
+    val name: String,
+    val email: String,
+    val circlesJson: String,
+)
+
+/** The backend's word for a call that carries no valid password or session. */
+private const val UNAUTHORIZED = "unauthorized"
+
 /**
  * [worthRetrying] is set for the answers that are not really answers, such as a sign-in page.
  * [reason] is the backend's own word for a refusal, such as "unknown_action"; blank otherwise.
@@ -74,6 +90,7 @@ class SheetsException(
  */
 class SheetsApi(
     private val prefs: AppPreferences,
+    private val session: SessionStore,
     private val client: HttpClient = defaultClient(),
 ) : SheetsBackend, ImageStore, HoursBackend {
 
@@ -89,8 +106,40 @@ class SheetsApi(
 
     override suspend fun pull(since: Long): Result<PullResult> =
         call("pull") { put("since", since) }.map { body ->
-            PullResult(serverTime = body.long("serverTime"), changes = body.readChanges())
+            // A signed-in pull also says which circles the person is in, the freshest word there is.
+            val circles = (body["circles"] as? JsonArray)?.toString()
+            if (circles != null) session.setCircles(circles)
+            PullResult(
+                serverTime = body.long("serverTime"),
+                changes = body.readChanges(),
+                circleIds = circles?.let { Circles.parse(it).map(Circle::id) },
+            )
         }
+
+    /**
+     * Trades Google's ID token for a session. [earlierUserId] is the person this phone was using
+     * before sign-in existed, if any, which lets the backend keep an owner who they were.
+     */
+    suspend fun signIn(idToken: String, earlierUserId: String): Result<SignedIn> {
+        val device = prefs.deviceId()
+        return call("signin", anonymous = true) {
+            put("idToken", idToken)
+            put("userRowId", earlierUserId)
+            put("device", device)
+        }.map { body ->
+            val account = body["account"] as? JsonObject ?: JsonObject(emptyMap())
+            SignedIn(
+                session = body.str("session"),
+                userId = account.str("userId"),
+                name = account.str("name"),
+                email = account.str("email"),
+                circlesJson = (body["circles"] as? JsonArray)?.toString().orEmpty(),
+            )
+        }
+    }
+
+    /** Ends this phone's session at the backend. Best effort: the phone forgets it either way. */
+    suspend fun signOut(): Result<Unit> = call("signout").map { }
 
     override suspend fun push(rows: SheetRows): Result<PushResult> =
         call("push") { putJsonObject("rows") { putRows(rows) } }.map { body ->
@@ -157,19 +206,34 @@ class SheetsApi(
     /** Drive pictures are served from lh3.googleusercontent.com/d/<file id>. */
     override fun owns(url: String): Boolean = url.contains(DRIVE_PICTURE_PATH)
 
+    /**
+     * One call. A build with sign-in sends this phone's session, and an older kind of build the
+     * shared password; [anonymous] is for signing in, which has neither yet. A session the backend
+     * no longer knows is dropped, which sends the app back to the sign-in screen.
+     */
     private suspend fun call(
         action: String,
         timeoutMs: Long = TIMEOUT_MS,
+        anonymous: Boolean = false,
         extra: JsonObjectBuilder.() -> Unit = {},
     ): Result<JsonObject> {
         val cfg = config.first()
         if (cfg.url.isBlank()) return Result.failure(SheetsException("Backend URL is not configured"))
+        val token = if (signInEnabled) session.token.first() else ""
+        if (signInEnabled && !anonymous && token.isBlank()) return Result.failure(SheetsException("Not signed in"))
         val payload = buildJsonObject {
-            put("secret", cfg.secret)
+            when {
+                anonymous -> Unit
+                signInEnabled -> put("session", token)
+                else -> put("secret", cfg.secret)
+            }
             put("action", action)
             extra()
         }
-        return runCatchingNetwork(action) { send(cfg.url, payload.toString(), timeoutMs) }
+        val answer = runCatchingNetwork(action) { send(cfg.url, payload.toString(), timeoutMs) }
+        val refused = (answer.exceptionOrNull() as? SheetsException)?.reason == UNAUTHORIZED
+        if (signInEnabled && !anonymous && refused) session.clear()
+        return answer
     }
 
     /** Sends the call, and asks again when what came back was not an answer at all. */

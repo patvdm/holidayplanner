@@ -12,6 +12,8 @@ import com.pat.app.holidayplanner.data.remote.HoursBackend
 import com.pat.app.holidayplanner.data.remote.MeteredPlacesSearch
 import com.pat.app.holidayplanner.data.remote.UsageCounter
 import com.pat.app.holidayplanner.data.repo.UsageReporter
+import com.pat.app.holidayplanner.data.repo.AccountRepository
+import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.image.PhotoQueue
 import com.pat.app.holidayplanner.data.update.AppUpdater
 import com.pat.app.holidayplanner.data.update.UpdateScheduler
@@ -100,6 +102,8 @@ val appModule = module {
     single { get<AppDatabase>().routeStopDao() }
     single { get<AppDatabase>().searchDao() }
     single { get<AppDatabase>().cascadeDao() }
+    single { get<AppDatabase>().circleDao() }
+    single { SessionStore(androidContext()) }
     single { get<AppDatabase>().syncStateDao() }
 
     single<PlacesSearch> { MeteredPlacesSearch(GooglePlacesSearch(androidContext()), get(), get()) }
@@ -108,7 +112,7 @@ val appModule = module {
     single { FoundPictures(get()) }
     single<ReverseGeocoder> { AndroidReverseGeocoder(androidContext()) }
     single<DeviceLocation> { FusedDeviceLocation(androidContext()) }
-    single { SheetsApi(get()) }
+    single { SheetsApi(get(), get()) }
     single<SheetsBackend> { get<SheetsApi>() }
     single<HoursBackend> { get<SheetsApi>() }
     single { UsageReporter(get(), get()) }
@@ -125,8 +129,9 @@ val appModule = module {
     single { SyncRepository(get(), get(), get(), get(), get(), get()) }
     single { SyncStatusRepository(get(), get(), get()) }
 
-    single { LocalWriter(get(), get(), get()) }
-    single { UserRepository(get(), get(), get()) }
+    single { LocalWriter(get(), get(), get(), get(), get()) }
+    single { UserRepository(get(), get(), get(), get()) }
+    single { AccountRepository(get(), get(), get(), get(), get()) }
     single { CountryRepository(get(), get(), get(), get()) }
     single { CityRepository(get(), get(), get(), get()) }
     single { CityLift(get(), get(), get()) }

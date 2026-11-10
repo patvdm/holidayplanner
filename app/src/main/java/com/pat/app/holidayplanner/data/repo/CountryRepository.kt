@@ -31,7 +31,7 @@ class CountryRepository(
         val stamp = writer.stamp()
         val id = newId()
         val country = CountryEntity(
-            meta = SyncMeta.created(id, stamp.now, stamp.userId),
+            meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
             name = name.trim(),
             isoCode = isoCode.trim().uppercase(),
             sortKey = SortKey.before(dao.firstSortKey(Priority.NORMAL)),

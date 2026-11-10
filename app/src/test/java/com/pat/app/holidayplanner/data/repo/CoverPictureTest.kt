@@ -8,6 +8,7 @@ import com.pat.app.holidayplanner.data.image.PhotoQueue
 import com.pat.app.holidayplanner.data.image.PhotoScaler
 import com.pat.app.holidayplanner.data.local.AppDatabase
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.remote.ImageStore
 import com.pat.app.holidayplanner.data.remote.StoredImage
 import com.pat.app.holidayplanner.data.sync.RoomTransactor
@@ -47,7 +48,8 @@ class CoverPictureTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
-        val writer = LocalWriter(AppPreferences(context), { clock++ }, SyncScheduler(context))
+        val session = SessionStore(context)
+        val writer = LocalWriter(AppPreferences(context), { clock++ }, SyncScheduler(context), session, db.circleDao())
         val transactor = RoomTransactor(db)
         val lift = CityLift(db.spotDao(), db.cityDao(), writer)
         val countries = CountryRepository(db.countryDao(), db.cascadeDao(), transactor, writer)

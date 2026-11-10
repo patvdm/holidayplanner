@@ -41,6 +41,9 @@ class SyncTable<E : SyncEntity>(
         return accepted.size
     }
 
+    /** Forgets every row outside [circles], as after leaving one. Rows with no circle always stay. */
+    suspend fun keepOnly(circles: List<String>) = dao.dropOutside(circles + "")
+
     private fun localWins(local: E?, remote: E): Boolean =
         local != null && local.meta.dirty && local.meta.updatedAt > remote.meta.updatedAt
 }

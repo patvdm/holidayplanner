@@ -49,12 +49,12 @@ class RouteRepository(
      * point creates a route this way, whether the spots were preselected or the list is empty.
      */
     suspend fun create(cityId: String, name: String, spotIds: List<String> = emptyList()): String {
-        val stamp = writer.stamp()
+        val stamp = writer.stampUnder { ofCity(cityId) }
         val id = newId()
         dao.upsert(
             listOf(
                 RouteEntity(
-                    meta = SyncMeta.created(id, stamp.now, stamp.userId),
+                    meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
                     cityId = cityId,
                     name = name.trim(),
                     completed = false,
@@ -89,12 +89,12 @@ class RouteRepository(
      */
     suspend fun addStop(routeId: String, spotId: String): String? {
         if (stopDao.findBySpot(routeId, spotId) != null) return null
-        val stamp = writer.stamp()
+        val stamp = writer.stampUnder { ofRoute(routeId) }
         val id = newId()
         stopDao.upsert(
             listOf(
                 RouteStopEntity(
-                    meta = SyncMeta.created(id, stamp.now, stamp.userId),
+                    meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
                     routeId = routeId,
                     spotId = spotId,
                     sortKey = SortKey.after(stopDao.lastSortKey(routeId)),

@@ -19,6 +19,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -41,6 +44,10 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = koinViewModel()) {
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (state.signInMode) {
+                SignIn(state, onToken = viewModel::signIn, onFailed = viewModel::signInFailed)
+                return@Column
+            }
             Text(stringResource(R.string.onboarding_title), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.onboarding_subtitle), style = MaterialTheme.typography.bodyMedium)
 
@@ -79,6 +86,36 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = koinViewModel()) {
                 Text(stringResource(R.string.onboarding_continue))
             }
         }
+    }
+}
+
+/** The whole first screen of a build with Google sign-in: one button, and what went wrong if it did. */
+@Composable
+private fun SignIn(state: OnboardingUiState, onToken: (String) -> Unit, onFailed: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+    Text(stringResource(R.string.onboarding_signin_subtitle), style = MaterialTheme.typography.bodyMedium)
+    Button(
+        onClick = {
+            scope.launch {
+                requestGoogleIdToken(context).fold(
+                    onSuccess = { token -> if (token != null) onToken(token) },
+                    onFailure = { onFailed(it.message ?: it.javaClass.simpleName) },
+                )
+            }
+        },
+        enabled = !state.signingIn,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(if (state.signingIn) R.string.onboarding_signing_in else R.string.onboarding_signin_button))
+    }
+    state.error?.let { reason ->
+        Text(
+            text = stringResource(R.string.onboarding_signin_failed, reason),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

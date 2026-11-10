@@ -31,6 +31,7 @@ private fun buildRow(meta: SyncMeta, block: MutableMap<String, String>.() -> Uni
         "updatedAt" to meta.updatedAt.toString(),
         "updatedBy" to meta.updatedBy,
         "deleted" to meta.deleted.toString(),
+        "circleId" to meta.circleId,
     ).apply(block)
 
 /** Rows without an id are skipped: an empty trailing row in the sheet is not a record. */
@@ -46,6 +47,7 @@ private fun SheetRow.meta(): SyncMeta? {
         syncedAt = long("syncedAt"),
         deleted = bool("deleted"),
         dirty = false,
+        circleId = str("circleId"),
     )
 }
 

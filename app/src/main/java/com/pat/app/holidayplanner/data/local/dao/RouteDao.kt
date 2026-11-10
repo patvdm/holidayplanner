@@ -53,4 +53,7 @@ interface RouteDao : SyncDao<RouteEntity> {
 
     @Query("UPDATE routes SET dirty = 0 WHERE id = :id AND updatedAt = :updatedAt")
     override suspend fun clearDirty(id: String, updatedAt: Long)
+
+    @Query("DELETE FROM routes WHERE circleId NOT IN (:circles)")
+    override suspend fun dropOutside(circles: List<String>)
 }

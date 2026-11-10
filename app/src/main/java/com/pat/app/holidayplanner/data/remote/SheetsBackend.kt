@@ -3,7 +3,11 @@ package com.pat.app.holidayplanner.data.remote
 /** Rows keyed by sheet tab name, with every cell as a string. */
 typealias SheetRows = Map<String, List<Map<String, String>>>
 
-data class PullResult(val serverTime: Long, val changes: SheetRows)
+/**
+ * [circleIds] are the circles the signed-in person is in right now; null from a backend that has
+ * no circles, in which case nothing is ever dropped.
+ */
+data class PullResult(val serverTime: Long, val changes: SheetRows, val circleIds: List<String>? = null)
 
 data class PushResult(
     val serverTime: Long,

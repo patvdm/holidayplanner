@@ -45,7 +45,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "SHEETS_URL", javaString(secret("SHEETS_URL")))
-        buildConfigField("String", "SHEETS_SECRET", javaString(secret("SHEETS_SECRET")))
+        // The Web client ID people sign in to with Google. With one set, the app carries no shared
+        // password at all: every phone has a session of its own, so the password stays on this PC.
+        val googleClientId = secret("GOOGLE_CLIENT_ID")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", javaString(googleClientId))
+        buildConfigField(
+            "String",
+            "SHEETS_SECRET",
+            javaString(if (googleClientId.isBlank()) secret("SHEETS_SECRET") else ""),
+        )
         buildConfigField("String", "MAPS_API_KEY", javaString(secret("MAPS_API_KEY")))
         // The Cloudflare Worker that stores photos (tools/mcp). Blank falls back to Drive via Apps Script.
         buildConfigField("String", "PHOTOS_URL", javaString(secret("PHOTOS_URL")))
@@ -143,6 +151,9 @@ dependencies {
     implementation(libs.maps.compose)
     implementation(libs.play.services.location)
     implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 

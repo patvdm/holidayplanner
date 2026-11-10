@@ -147,6 +147,10 @@
     <string name="onboarding_new">I\'m new</string>
     <string name="onboarding_name_label">Your name</string>
     <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_signin_subtitle">Sign in to see your plans and the circles you share with others.</string>
+    <string name="onboarding_signin_button">Sign in with Google</string>
+    <string name="onboarding_signing_in">Signing in…</string>
+    <string name="onboarding_signin_failed">Couldn\'t sign in: %1$s</string>
 
 
     <string name="share_open">Open it</string>

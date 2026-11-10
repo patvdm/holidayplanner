@@ -3,6 +3,8 @@ package com.pat.app.holidayplanner.ui.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pat.app.holidayplanner.data.local.UserEntity
+import com.pat.app.holidayplanner.data.prefs.signInEnabled
+import com.pat.app.holidayplanner.data.repo.AccountRepository
 import com.pat.app.holidayplanner.data.repo.UserRepository
 import com.pat.app.holidayplanner.data.sync.SyncRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,9 @@ data class OnboardingUiState(
     val users: List<UserEntity> = emptyList(),
     val error: String? = null,
     val name: String = "",
+    /** True in a build that signs people in with Google, where there are no names to pick. */
+    val signInMode: Boolean = signInEnabled,
+    val signingIn: Boolean = false,
 ) {
     val canContinue: Boolean get() = name.isNotBlank()
 }
@@ -31,19 +36,38 @@ data class OnboardingUiState(
 class OnboardingViewModel(
     private val userRepository: UserRepository,
     private val syncRepository: SyncRepository,
+    private val accounts: AccountRepository,
 ) : ViewModel() {
 
     private val syncing = MutableStateFlow(true)
     private val error = MutableStateFlow<String?>(null)
     private val name = MutableStateFlow("")
+    private val signingIn = MutableStateFlow(false)
 
     val uiState: StateFlow<OnboardingUiState> =
         combine(syncing, error, name, userRepository.observeUsers()) { isSyncing, lastError, typedName, users ->
             OnboardingUiState(syncing = isSyncing, users = users, error = lastError, name = typedName)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), OnboardingUiState())
+        }
+            .combine(signingIn) { state, busy -> state.copy(signingIn = busy) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), OnboardingUiState())
 
     init {
-        initialSync()
+        // Before sign-in there is nobody to fetch anything for.
+        if (signInEnabled) syncing.value = false else initialSync()
+    }
+
+    /** [idToken] is what Google's account sheet handed back; the backend decides who that is. */
+    fun signIn(idToken: String) {
+        viewModelScope.launch {
+            signingIn.value = true
+            error.value = null
+            accounts.signIn(idToken).onFailure { error.value = it.message ?: it.javaClass.simpleName }
+            signingIn.value = false
+        }
+    }
+
+    fun signInFailed(message: String) {
+        error.value = message
     }
 
     fun initialSync() {

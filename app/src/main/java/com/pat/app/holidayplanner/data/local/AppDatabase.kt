@@ -17,6 +17,7 @@ import com.pat.app.holidayplanner.data.local.dao.SyncStateDao
 import com.pat.app.holidayplanner.data.local.dao.TripDao
 import com.pat.app.holidayplanner.data.local.dao.TripItemDao
 import com.pat.app.holidayplanner.data.local.dao.UserDao
+import com.pat.app.holidayplanner.data.local.dao.CircleDao
 
 private const val DATABASE_NAME = "holiday_planner.db"
 
@@ -33,7 +34,7 @@ private const val DATABASE_NAME = "holiday_planner.db"
         RouteStopEntity::class,
         SyncStateEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -50,6 +51,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun routeStopDao(): RouteStopDao
     abstract fun searchDao(): SearchDao
     abstract fun cascadeDao(): CascadeDao
+    abstract fun circleDao(): CircleDao
     abstract fun syncStateDao(): SyncStateDao
 
     companion object {

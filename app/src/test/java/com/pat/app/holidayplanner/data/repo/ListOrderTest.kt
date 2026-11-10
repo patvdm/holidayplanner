@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.pat.app.holidayplanner.data.local.AppDatabase
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.sync.RoomTransactor
 import com.pat.app.holidayplanner.data.sync.SyncScheduler
 import com.pat.app.holidayplanner.domain.LinkSource
@@ -40,7 +41,8 @@ class ListOrderTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
-        val writer = LocalWriter(AppPreferences(context), { NOW }, SyncScheduler(context))
+        val session = SessionStore(context)
+        val writer = LocalWriter(AppPreferences(context), { NOW }, SyncScheduler(context), session, db.circleDao())
         val transactor = RoomTransactor(db)
         val lift = CityLift(db.spotDao(), db.cityDao(), writer)
         countries = CountryRepository(db.countryDao(), db.cascadeDao(), transactor, writer)

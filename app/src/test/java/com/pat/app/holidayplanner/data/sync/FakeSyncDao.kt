@@ -27,6 +27,10 @@ class FakeSyncDao<E : SyncEntity>(
         if (current.meta.updatedAt != updatedAt) return
         rows[id] = withMeta(current, current.meta.copy(dirty = false))
     }
+
+    override suspend fun dropOutside(circles: List<String>) {
+        rows.values.removeAll { it.meta.circleId !in circles }
+    }
 }
 
 fun fakeUserDao(): FakeSyncDao<UserEntity> = FakeSyncDao { entity, meta -> entity.copy(meta = meta) }

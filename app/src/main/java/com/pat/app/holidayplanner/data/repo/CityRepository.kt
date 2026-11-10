@@ -42,10 +42,10 @@ class CityRepository(
         lat: Double? = null,
         lng: Double? = null,
     ): String {
-        val stamp = writer.stamp()
+        val stamp = writer.stampUnder { ofCountry(countryId) }
         val id = newId()
         val place = CityEntity(
-            meta = SyncMeta.created(id, stamp.now, stamp.userId),
+            meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
             countryId = countryId,
             name = name.trim(),
             googlePlaceId = googlePlaceId,

@@ -50,10 +50,10 @@ class LinkRepository(
      * keeping, and would show up on nothing.
      */
     suspend fun add(url: String, source: LinkSource, owner: AttachmentOwner): String {
-        val stamp = writer.stamp()
+        val stamp = writer.stampUnder { owner.circle(this) }
         val id = newId()
         val link = LinkEntity(
-            meta = SyncMeta.created(id, stamp.now, stamp.userId),
+            meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
             spotId = owner.spotId,
             cityId = owner.cityId,
             countryId = owner.countryId,

@@ -15,13 +15,15 @@ data class SyncMeta(
     val syncedAt: Long,
     val deleted: Boolean,
     val dirty: Boolean,
+    /** The circle the row belongs to. Blank on a backend without circles, and for people. */
+    val circleId: String = "",
 ) {
     /** Marks the row as locally changed at [at] by [by]. */
     fun touched(at: Long, by: String, deleted: Boolean = this.deleted): SyncMeta =
         copy(updatedAt = at, updatedBy = by, deleted = deleted, dirty = true)
 
     companion object {
-        fun created(id: String, at: Long, by: String): SyncMeta = SyncMeta(
+        fun created(id: String, at: Long, by: String, circleId: String = ""): SyncMeta = SyncMeta(
             id = id,
             createdAt = at,
             createdBy = by,
@@ -30,6 +32,7 @@ data class SyncMeta(
             syncedAt = 0,
             deleted = false,
             dirty = true,
+            circleId = circleId,
         )
     }
 }

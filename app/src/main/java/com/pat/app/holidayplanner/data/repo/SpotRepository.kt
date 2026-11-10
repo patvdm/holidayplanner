@@ -66,11 +66,11 @@ class SpotRepository(
         type: SpotType = SpotType.POI,
         notes: String = "",
     ): String {
-        val stamp = writer.stamp()
+        val stamp = writer.stampUnder { if (cityId.isEmpty()) ofCountry(countryId) else ofCity(cityId) }
         val id = newId()
         val home = if (cityId.isEmpty()) countryId else ""
         val spot = SpotEntity(
-            meta = SyncMeta.created(id, stamp.now, stamp.userId),
+            meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
             parentCityId = cityId,
             parentCountryId = if (cityId.isEmpty()) countryId else "",
             name = name.trim(),

@@ -36,10 +36,10 @@ class TripRepository(
     fun observeStopHours(tripId: String): Flow<List<RouteStopHours>> = itemDao.observeStopHours(tripId)
 
     suspend fun add(name: String, countryId: String, startDate: String, endDate: String): String {
-        val stamp = writer.stamp()
+        val stamp = writer.stampUnder { ofCountry(countryId) }
         val id = newId()
         val trip = TripEntity(
-            meta = SyncMeta.created(id, stamp.now, stamp.userId),
+            meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
             name = name.trim(),
             countryId = countryId,
             startDate = startDate,
@@ -76,10 +76,10 @@ class TripRepository(
         routeId: String = "",
         startLocal: String = "",
     ): String {
-        val stamp = writer.stamp()
+        val stamp = writer.stampUnder { ofTrip(tripId) }
         val id = newId()
         val item = TripItemEntity(
-            meta = SyncMeta.created(id, stamp.now, stamp.userId),
+            meta = SyncMeta.created(id, stamp.now, stamp.userId, stamp.circleId),
             tripId = tripId,
             type = type,
             title = title.trim(),

@@ -4,6 +4,7 @@ import com.pat.app.holidayplanner.data.local.SyncMeta
 import com.pat.app.holidayplanner.data.local.UserEntity
 import com.pat.app.holidayplanner.data.local.dao.UserDao
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.domain.newId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -14,6 +15,7 @@ class UserRepository(
     private val dao: UserDao,
     private val prefs: AppPreferences,
     private val writer: LocalWriter,
+    private val session: SessionStore,
 ) {
 
     fun observeUsers(): Flow<List<UserEntity>> = dao.observeAll()
@@ -40,6 +42,9 @@ class UserRepository(
 
     suspend fun select(userId: String) = prefs.setCurrentUserId(userId)
 
-    /** Returns to onboarding. The user row itself is left alone. */
-    suspend fun signOut() = prefs.clearCurrentUserId()
+    /** Returns to onboarding. The user row itself is left alone; a Google session is forgotten. */
+    suspend fun signOut() {
+        session.clear()
+        prefs.clearCurrentUserId()
+    }
 }

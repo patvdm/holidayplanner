@@ -16,4 +16,7 @@ interface SyncDao<E> {
      * edit made while the push was in flight stays dirty and goes out on the next run.
      */
     suspend fun clearDirty(id: String, updatedAt: Long)
+
+    /** Removes every row that is in none of [circles]: what this person may no longer see. */
+    suspend fun dropOutside(circles: List<String>)
 }

@@ -13,6 +13,7 @@ import com.pat.app.holidayplanner.data.local.SpotEntity
 import com.pat.app.holidayplanner.data.local.SyncMeta
 import com.pat.app.holidayplanner.data.local.TripItemEntity
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.repo.CityLift
 import com.pat.app.holidayplanner.data.repo.LinkRepository
 import com.pat.app.holidayplanner.data.repo.LocalWriter
@@ -55,7 +56,7 @@ class MapViewModelTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         prefs = AppPreferences(context)
-        val writer = LocalWriter(prefs, { NOW }, SyncScheduler(context))
+        val writer = LocalWriter(prefs, { NOW }, SyncScheduler(context), SessionStore(context), db.circleDao())
         val transactor = RoomTransactor(db)
         val lift = CityLift(db.spotDao(), db.cityDao(), writer)
         sources = MapSources(

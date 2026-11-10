@@ -2,10 +2,12 @@ package com.pat.app.holidayplanner.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pat.app.holidayplanner.data.prefs.SessionStore
+import com.pat.app.holidayplanner.data.prefs.signInEnabled
 import com.pat.app.holidayplanner.data.repo.UserRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 private const val STOP_TIMEOUT_MS = 5_000L
@@ -17,9 +19,15 @@ sealed interface SessionState {
     data class SignedIn(val userId: String) : SessionState
 }
 
-class SessionViewModel(userRepository: UserRepository) : ViewModel() {
+class SessionViewModel(userRepository: UserRepository, session: SessionStore) : ViewModel() {
 
-    val state: StateFlow<SessionState> = userRepository.currentUserId
-        .map { userId -> if (userId == null) SessionState.SignedOut else SessionState.SignedIn(userId) }
+    /**
+     * With Google sign-in, a name picked in an older version is not enough: without a session the
+     * backend answers nothing, so that phone is shown the sign-in screen once.
+     */
+    val state: StateFlow<SessionState> = combine(userRepository.currentUserId, session.token) { userId, token ->
+        val needsSignIn = signInEnabled && token.isBlank()
+        if (userId == null || needsSignIn) SessionState.SignedOut else SessionState.SignedIn(userId)
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SessionState.Loading)
 }

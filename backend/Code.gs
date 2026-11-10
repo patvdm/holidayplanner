@@ -11,7 +11,9 @@
  * Every response is HTTP 200; callers must check `ok`.
  */
 
-var COMMON_COLUMNS = ['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'syncedAt', 'deleted'];
+// circleId is the shared space a row belongs to. A sheet has no circles, so its column stays empty;
+// it is listed because the app sends it with every row.
+var COMMON_COLUMNS = ['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'syncedAt', 'deleted', 'circleId'];
 
 var SCHEMA = {
   Users: COMMON_COLUMNS.concat(['name']),
