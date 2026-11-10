@@ -468,3 +468,16 @@ test('circle calls need a signed-in person, and the connector keeps to the home 
   assert.equal(await tool('list_places', {}), 'Nothing saved yet.');
   assert.equal((await anna({ action: 'inbox', rows: [{ spot: 'Bled Castle' }] })).error, 'forbidden');
 });
+
+test('the home and privacy pages are there for anyone, and nothing else is', async () => {
+  const { page } = start({ CONTACT_EMAIL: 'me@example.com' });
+  const home = await page('/');
+  assert.equal(home.status, 200);
+  assert.ok(home.html.includes('<h1>Holiday Planner</h1>') && home.html.includes('mailto:me@example.com'));
+  const privacy = await page('/privacy');
+  assert.equal(privacy.status, 200);
+  assert.ok(privacy.html.includes('<h1>Privacy</h1>') && privacy.html.includes('mailto:me@example.com'));
+  assert.equal((await page('/anything-else')).status, 404);
+  const unnamed = await start().page('/privacy');
+  assert.ok(unnamed.html.includes('the person who invited you'));
+});

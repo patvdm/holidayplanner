@@ -20,7 +20,8 @@
  *   GOOGLE_KEY     a Google Maps key for server use (Places API (New) and Geocoding API), for
  *                  opening hours and for locating places added through the connector
  *
- * Optional plain variable:
+ * Optional plain variables:
+ *   CONTACT_EMAIL        the address shown on the home and privacy pages for questions and deletion requests
  *   HOURS_MONTHLY_LIMIT  opening-hours lookups allowed per month (default 950; Google gives 1,000 free)
  *
  * Bindings (Settings, Bindings):
@@ -317,6 +318,7 @@ export default {
     if (url.pathname.startsWith('/app/')) return releases(request, env, url);
     if (url.pathname === '/api') return api(request, env, url);
     if (url.pathname.startsWith('/join/')) return joinPage(request, env, url);
+    if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/privacy')) return sitePage(env, url);
     if (!env.ACCESS_TOKEN || url.pathname !== `/${env.ACCESS_TOKEN}/mcp`) {
       return new Response('Not found', { status: 404 });
     }
@@ -1651,7 +1653,7 @@ async function circlesOf(db, accountId) {
        JOIN members m ON m.circle_id = c.id
        JOIN accounts a ON a.id = m.account_id
        WHERE mine.account_id = ?1
-       ORDER BY mine.joined_at, c.id, m.joined_at`,
+       ORDER BY mine.joined_at, mine.rowid, m.joined_at, m.rowid`,
     )
     .bind(accountId)
     .all();
@@ -1797,6 +1799,68 @@ async function liveInvite(db, code, now) {
     .prepare('SELECT i.circle_id, c.name FROM invites i JOIN circles c ON c.id = i.circle_id WHERE i.code = ?1 AND i.expires_at > ?2')
     .bind(wanted, now)
     .first();
+}
+
+/** The look shared by the few pages a person may land on in a browser. */
+const PAGE_STYLE = 'body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.55;color:#1c2b2a}' +
+  'h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}a{color:#0f766e}footer{margin-top:3rem;font-size:.9rem;color:#52605f}';
+
+const htmlPage = (title, bodyHtml, status = 200) => new Response(
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+  `<title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body>${bodyHtml}</body></html>`,
+  { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+);
+
+/**
+ * GET / and GET /privacy: what the app is and what it keeps about the people using it. Google's
+ * sign-in and the Play listing both ask for these two addresses.
+ */
+function sitePage(env, url) {
+  const contact = text(env.CONTACT_EMAIL);
+  const mail = contact
+    ? `<a href="mailto:${escapeHtml(contact)}">${escapeHtml(contact)}</a>`
+    : 'the person who invited you to the app';
+  const footer = '<footer><a href="/">Holiday Planner</a> · <a href="/privacy">Privacy</a></footer>';
+  if (url.pathname === '/') {
+    return htmlPage('Holiday Planner',
+      '<h1>Holiday Planner</h1>' +
+      '<p>An Android app for collecting places you want to visit and turning them into trips: countries, cities and ' +
+      'spots, walking routes, day-by-day plans and a map of it all.</p>' +
+      '<p>Plans live in circles, which are shared spaces. Keep one to yourself, share one with your partner, and ' +
+      'another with the friends you are travelling with. Everyone in a circle sees and edits the same plans.</p>' +
+      '<p>The app is a private project, shared by invitation. You sign in with your Google account, and join a circle ' +
+      'through a link from someone already in it.</p>' +
+      `<p>Questions: ${mail}.</p>${footer}`);
+  }
+  return htmlPage('Holiday Planner: privacy',
+    '<h1>Privacy</h1>' +
+    '<p>Holiday Planner is a private, non-commercial app. It keeps only what it needs to work, shows no adverts and ' +
+    'sells or passes on nothing.</p>' +
+    '<h2>What is kept</h2><ul>' +
+    '<li><b>Your Google account\'s name and email address</b>, and the identifier Google gives for your account, from ' +
+    'when you sign in. The app never sees your password and asks Google for nothing else.</li>' +
+    '<li><b>What you save</b>: places, notes, links, photos, trips and routes, each with the name of who added it and ' +
+    'who last changed it.</li>' +
+    '<li><b>Which circles you are in.</b></li>' +
+    '<li><b>Counts of use</b>: how often your phone asked Google for place suggestions, place details or opening ' +
+    'hours each day, with the app version and a random identifier for the phone. No search text and no locations.</li>' +
+    '</ul>' +
+    '<h2>Who can see it</h2>' +
+    '<p>What you save in a circle, and your name, are visible to the other members of that circle and to nobody ' +
+    'else. Photos are stored at long, unguessable web addresses; anyone given such an address can open that photo.</p>' +
+    '<h2>Your location</h2>' +
+    '<p>If you allow it, the app uses your approximate location to show where you are on the map and to order places ' +
+    'by distance. This happens on your phone; your location is not stored on the server.</p>' +
+    '<h2>Other services involved</h2><ul>' +
+    '<li><b>Google</b>: sign-in, the map, place search and opening hours. What you type in the place search is sent to ' +
+    'Google to get suggestions.</li>' +
+    '<li><b>Cloudflare</b>: stores the app\'s data and photos.</li>' +
+    '<li><b>Wikimedia</b>: the app fetches pictures of countries, cities and places from Wikipedia\'s image library.</li>' +
+    '</ul>' +
+    '<h2>Changing and deleting</h2>' +
+    '<p>You can change or delete anything you saved from inside the app, and leave a circle at any time. To have your ' +
+    `account and everything tied to it removed, write to ${mail}. It is done within 30 days.</p>` +
+    '<h2>Changes</h2><p>If this page changes in a way that matters, the app will say so.</p>' + footer);
 }
 
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
