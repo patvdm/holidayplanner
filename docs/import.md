@@ -1,5 +1,9 @@
 # Adding places without the app
 
+> **Once the app syncs with the Cloudflare Worker** (tools/mcp/README.md, "The database"), the sheet's
+> Inbox tab no longer reaches the phones. Use the Claude connector, or `tools/import/inbox.py`, which
+> then talks to the Worker; it takes at most 20 places per call.
+
 The backend sheet has an **Inbox** tab. Type or paste places there in plain words and they become
 countries, cities and spots in the app. No ids, no timestamps, no PC needed: it works in the Google
 Sheets app on a phone.

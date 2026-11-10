@@ -6,8 +6,7 @@ phone app.
 
 Places:
 
-- **add_places**: files places into the backend through the sheet's Inbox (see `docs/import.md`),
-  so "tell me about Kasteeltuinen Arcen" followed by "add it to my travel plans" just works.
+- **add_places**: locates each place with Google and files it under its country and city, so "tell me about Kasteeltuinen Arcen" followed by "add it to my travel plans" just works.
 - **update_place**: "mark the Rijksmuseum visited", "make Plitvice high priority", "add a note to
   Hvar", a rename, or "change Belgium's picture to this link". Works on a country, a city or a
   spot, and goes through the sync API like an edit on a phone would. Clearing a picture (an empty
@@ -35,16 +34,15 @@ route, stay in the app.
 
 Nothing here touches the phones directly; they pick the rows up on their next sync.
 
+The same Worker is also the app's backend: see "The database" below.
+
 ## One-time setup (about ten minutes)
 
-1. **Backend first.** Paste the current `backend/Code.gs` into the Apps Script editor, run
-   `setup()` (it creates the `Inbox` tab), and deploy a new version
-   (Deploy → Manage deployments → Edit → New version).
+1. **Database first.** Follow "The database" below, so the Worker has somewhere to keep things.
 2. **Cloudflare.** Sign up at dash.cloudflare.com (free). *Compute (Workers) → Create → Start with
    Hello World*, name it `holiday-planner`, deploy, then *Edit code*, replace everything with
    `worker.js`, and deploy again.
-3. **Secrets.** In the Worker: *Settings → Variables and Secrets → Add*, type **Secret**, three of them:
-   - `SHEETS_URL`: the `/exec` URL from `local.properties`
+3. **Secrets.** In the Worker: *Settings → Variables and Secrets → Add*, type **Secret**, two of them:
    - `SHEETS_SECRET`: the secret from `local.properties`
    - `ACCESS_TOKEN`: a long random string (a password manager can generate one)
    Deploy once more so the secrets apply.
@@ -53,8 +51,58 @@ Nothing here touches the phones directly; they pick the rows up on their next sy
    in a chat's tools menu (it is on by default for new chats).
 
 Test: "What do I have saved in the Netherlands?" then "Add the Rijksmuseum in Amsterdam, high
-priority." The Inbox tab shows the row with `done` beside it, and the app shows the spot after
-its next sync.
+priority." Claude answers `done`, and the app shows the spot after its next sync.
+
+## The database (the app's backend)
+
+The Worker keeps everything the app syncs in a Cloudflare D1 database and answers the phones at
+`/api`, with the same ping / pull / push contract the Google Sheet's Apps Script had. A sync
+takes a fraction of a second instead of several, there are no columns to add by hand when the
+app gains a field, and the connector's tools read the database directly. D1's free tier (5 GB,
+five million rows read a day) is far more than this needs.
+
+Moving over from the sheet, once:
+
+1. **Database.** In Cloudflare: *Storage & databases → D1 SQL database → Create*, name it
+   `holiday-planner`. Nothing else to do there; the Worker makes its own tables.
+2. **Binding.** In the Worker: *Settings → Bindings → Add → D1 database*, variable name `DB`,
+   database `holiday-planner`.
+3. **Google key for the Worker.** The app's own key only works from the app, so the Worker needs
+   one of its own. In Google Cloud: *APIs & Services → Library*, enable **Geocoding API**
+   (Places API (New) is on already). Then *Keys & Credentials → Create credentials → API key*,
+   name it `Holiday Planner Worker`, set *API restrictions* to **Places API (New)** and
+   **Geocoding API**, and leave *Application restrictions* at None. In the Worker add it as a
+   **Secret** named `GOOGLE_KEY`.
+4. **Code.** Paste the current `worker.js` over the old one and deploy. `SHEETS_SECRET` stays as
+   it is (it is now the password for `/api`); `SHEETS_URL` is no longer used and can be deleted.
+5. **Check.** This should answer `{"ok":true,"service":"holiday-planner"}`:
+   ```bash
+   curl https://holiday-planner.<your-subdomain>.workers.dev/api
+   ```
+6. **Copy the data.** With `SHEETS_URL` in `local.properties` still pointing at the sheet:
+   ```bash
+   node tools/import/migrate-to-worker.mjs https://holiday-planner.<your-subdomain>.workers.dev
+   ```
+   It copies every row, checks that each one arrived, and changes nothing in the sheet. Let both
+   phones sync first, so nothing is still waiting on a phone.
+7. **Point the app at it.** In `local.properties` change `SHEETS_URL` to
+   `https://holiday-planner.<your-subdomain>.workers.dev/api`, rebuild and install. To try it on
+   one phone first without a rebuild, put that address in *Settings → Advanced* instead.
+
+From then on the sheet is only an old copy. A phone still on an older build keeps writing to the
+sheet, and those changes do not reach the Worker, so move every phone over together.
+
+What the Worker adds on top of the sheet's contract:
+
+- **Opening hours** (`hours`): the app asks the Worker, which asks Google, keeps each answer for
+  a week for everyone who saved that place, and stops at `HOURS_MONTHLY_LIMIT` lookups a month
+  (default 950; Google's free allowance is 1,000). At the limit the app says so instead of
+  asking Google itself. Without `GOOGLE_KEY` the phones fall back to asking Google directly.
+- **Usage** (`usage`): each phone counts its place searches and picks and hands the counts in
+  after a sync. Ask Claude "how much did the app use Google this month?" (the `usage_report`
+  tool) for totals per person, phone, app version and day.
+
+`node --test tools/mcp/backend.test.mjs` runs all of this against a real SQLite database.
 
 ## Photos (optional, makes photo uploads much faster)
 
@@ -87,7 +135,7 @@ A 500 saying "No PHOTOS bucket bound" means step 2 is missing.
   Keep it private; rotate it by changing the secret in Cloudflare and the URL in claude.ai.
 - Claude decides when to call the tools from the descriptions in `worker.js`. If it adds things
   you did not want, or phrases spots badly, tighten those descriptions.
-- Apps Script geocodes each row; a run of more than ~150 places at once may hit its time limit.
+- add_places takes at most 20 places in one call; the rest are reported back to send again.
 
 ## Keeping it in step with the app
 

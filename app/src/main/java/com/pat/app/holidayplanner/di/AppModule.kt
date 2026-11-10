@@ -8,6 +8,10 @@ import com.pat.app.holidayplanner.data.location.FusedDeviceLocation
 import com.pat.app.holidayplanner.data.location.ReverseGeocoder
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
 import com.pat.app.holidayplanner.data.remote.GooglePlacesSearch
+import com.pat.app.holidayplanner.data.remote.HoursBackend
+import com.pat.app.holidayplanner.data.remote.MeteredPlacesSearch
+import com.pat.app.holidayplanner.data.remote.UsageCounter
+import com.pat.app.holidayplanner.data.repo.UsageReporter
 import com.pat.app.holidayplanner.data.image.PhotoQueue
 import com.pat.app.holidayplanner.data.update.AppUpdater
 import com.pat.app.holidayplanner.data.update.UpdateScheduler
@@ -98,7 +102,7 @@ val appModule = module {
     single { get<AppDatabase>().cascadeDao() }
     single { get<AppDatabase>().syncStateDao() }
 
-    single<PlacesSearch> { GooglePlacesSearch(androidContext()) }
+    single<PlacesSearch> { MeteredPlacesSearch(GooglePlacesSearch(androidContext()), get(), get()) }
     single<LinkResolver> { HttpLinkResolver() }
     single<PictureSource> { WikimediaPictures() }
     single { FoundPictures(get()) }
@@ -106,6 +110,9 @@ val appModule = module {
     single<DeviceLocation> { FusedDeviceLocation(androidContext()) }
     single { SheetsApi(get()) }
     single<SheetsBackend> { get<SheetsApi>() }
+    single<HoursBackend> { get<SheetsApi>() }
+    single { UsageReporter(get(), get()) }
+    single<UsageCounter> { get<UsageReporter>() }
     single { CloudflarePhotos() }
     // Photos go to Cloudflare when it is set up, and to Drive through the sheet's script otherwise.
     single<ImageStore> { RoutedImageStore(get<CloudflarePhotos>(), get<SheetsApi>()) }

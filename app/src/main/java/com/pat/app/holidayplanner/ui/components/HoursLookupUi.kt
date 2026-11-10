@@ -52,6 +52,7 @@ fun SpotHoursSection(spot: SpotEntity, lookup: OpeningHoursLookup = koinInject()
     if (!lookup.isAvailable) return
     val busy by lookup.busy.collectAsStateWithLifecycle()
     val failed by lookup.failed.collectAsStateWithLifecycle()
+    val limitReached by lookup.limitReached.collectAsStateWithLifecycle()
     val hours = OpeningHours.parse(spot.openingHours)
     val id = spot.meta.id
 
@@ -83,7 +84,9 @@ fun SpotHoursSection(spot: SpotEntity, lookup: OpeningHoursLookup = koinInject()
                 }
                 if (id in failed) {
                     Text(
-                        text = stringResource(R.string.hours_lookup_failed),
+                        text = stringResource(
+                            if (limitReached) R.string.hours_limit_reached else R.string.hours_lookup_failed,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -170,6 +173,7 @@ fun HoursBulkDialog(bulk: HoursBulk) {
 fun HoursRunBanner(shows: (HoursRun) -> Boolean, lookup: OpeningHoursLookup = koinInject()) {
     val run by lookup.run.collectAsStateWithLifecycle()
     val current = run?.takeIf(shows) ?: return
+    val limitReached by lookup.limitReached.collectAsStateWithLifecycle()
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(
             modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
@@ -181,7 +185,11 @@ fun HoursRunBanner(shows: (HoursRun) -> Boolean, lookup: OpeningHoursLookup = ko
                     val unreached =
                         pluralStringResource(R.plurals.hours_bulk_unreached, current.unreached, current.unreached)
                     Text(
-                        text = if (current.unreached == 0) done else "$done $unreached",
+                        text = when {
+                            current.unreached == 0 -> done
+                            limitReached -> "$done ${stringResource(R.string.hours_limit_reached)}"
+                            else -> "$done $unreached"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )

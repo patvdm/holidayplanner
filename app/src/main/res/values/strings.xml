@@ -97,6 +97,7 @@
     <string name="hours_look_up_again">Look up again</string>
     <string name="hours_looking_up">Looking up…</string>
     <string name="hours_lookup_failed">Couldn\'t reach Google. Try again.</string>
+    <string name="hours_limit_reached">This month\'s opening-hours lookups are used up. They come back next month.</string>
     <string name="hours_bulk_action">Look up opening hours</string>
     <string name="hours_bulk_title">Look up opening hours?</string>
     <plurals name="hours_bulk_message">

@@ -14,7 +14,11 @@ import com.pat.app.holidayplanner.domain.MapView
 import com.pat.app.holidayplanner.domain.SortMode
 import com.pat.app.holidayplanner.domain.SortScope
 import com.pat.app.holidayplanner.domain.ThemeMode
+import com.pat.app.holidayplanner.domain.UsageCounts
+import com.pat.app.holidayplanner.domain.UsageKey
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "holiday_planner_prefs")
@@ -116,6 +120,23 @@ class AppPreferences(context: Context) : SyncOutcomeStore {
         }
     }
 
+    /** A random name for this phone, made the first time it is asked for, to tell phones apart in usage. */
+    suspend fun deviceId(): String =
+        store.edit { prefs ->
+            if (prefs[KEY_DEVICE_ID].isNullOrBlank()) prefs[KEY_DEVICE_ID] = UUID.randomUUID().toString()
+        }[KEY_DEVICE_ID].orEmpty()
+
+    /** What this phone has asked Google for and not yet reported. */
+    suspend fun usageCounts(): Map<UsageKey, Int> = UsageCounts.parse(store.data.first()[KEY_USAGE_COUNTS])
+
+    suspend fun countUsage(key: UsageKey) = editUsage { UsageCounts.plusOne(it, key) }
+
+    suspend fun clearUsage(sent: Map<UsageKey, Int>) = editUsage { UsageCounts.minus(it, sent) }
+
+    private suspend fun editUsage(change: (Map<UsageKey, Int>) -> Map<UsageKey, Int>) {
+        store.edit { it[KEY_USAGE_COUNTS] = UsageCounts.format(change(UsageCounts.parse(it[KEY_USAGE_COUNTS]))) }
+    }
+
     override suspend fun recordSyncSuccess(at: Long) {
         store.edit { prefs ->
             prefs[KEY_LAST_SYNC_AT] = at
@@ -142,5 +163,7 @@ class AppPreferences(context: Context) : SyncOutcomeStore {
         val KEY_BACKEND_SECRET = stringPreferencesKey("backend_secret")
         val KEY_LAST_SYNC_AT = longPreferencesKey("last_sync_at")
         val KEY_LAST_SYNC_ERROR = stringPreferencesKey("last_sync_error")
+        val KEY_DEVICE_ID = stringPreferencesKey("device_id")
+        val KEY_USAGE_COUNTS = stringPreferencesKey("usage_counts")
     }
 }

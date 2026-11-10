@@ -3,19 +3,26 @@
  *
  * It gives Claude tools in any chat for the saved places (`add_places`, which is what "add this to
  * my travel plans" calls, plus list, update and remove) and for trips and routes (`list_plans`,
- * create and update a trip, put things on a trip day, create and update a route). All of them
- * talk to the backend sheet's Apps Script API: new places go through the Inbox, which geocodes
- * and files them, and everything else is pushed as rows the way a phone would push an edit.
+ * create and update a trip, put things on a trip day, create and update a route).
+ *
+ * It is also the app's backend: the phones sync against POST /api, which speaks the same
+ * ping / pull / push contract the Google Sheet's Apps Script did, with the rows kept in a D1
+ * database. The connector's tools read and write that database directly.
  *
  * Secrets (set in the Worker's settings, never in this file):
- *   SHEETS_URL     the Apps Script /exec URL, same as local.properties
- *   SHEETS_SECRET  the script's SECRET, same as local.properties
+ *   SHEETS_SECRET  the password the app sends with every /api call, same as local.properties
  *   ACCESS_TOKEN   a long random string; the connector URL is https://<worker>/<ACCESS_TOKEN>/mcp
  *   PHOTO_TOKEN    another long random string, which the app sends to store and delete photos,
  *                  and to fetch app updates
  *   RELEASE_TOKEN  a third one, known only to the PC that publishes new versions of the app
+ *   GOOGLE_KEY     a Google Maps key for server use (Places API (New) and Geocoding API), for
+ *                  opening hours and for locating places added through the connector
  *
- * Binding (Settings, Bindings, R2 bucket):
+ * Optional plain variable:
+ *   HOURS_MONTHLY_LIMIT  opening-hours lookups allowed per month (default 950; Google gives 1,000 free)
+ *
+ * Bindings (Settings, Bindings):
+ *   DB             the D1 database everything is kept in. Its tables are created on first use.
  *   PHOTOS         the R2 bucket photos are kept in. Served back at https://<worker>/photos/<key>.
  *
  * Speaks MCP over Streamable HTTP (JSON responses, no session state), which is what claude.ai's
@@ -286,6 +293,19 @@ const TOOLS = [
       required: ['route'],
     },
   },
+  {
+    name: 'usage_report',
+    description:
+      'Shows how much the Holiday Planner app used Google\'s paid services in one month: place search, place ' +
+      'picks and opening-hours lookups, per person, phone and app version, and per day. Also says how many ' +
+      'opening-hours lookups are left before the monthly limit. Use when the user asks about app usage or costs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        month: { type: 'string', description: 'yyyy-MM. Default: the current month.' },
+      },
+    },
+  },
 ];
 
 export default {
@@ -293,6 +313,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/photos' || url.pathname.startsWith('/photos/')) return photos(request, env, url);
     if (url.pathname.startsWith('/app/')) return releases(request, env, url);
+    if (url.pathname === '/api') return api(request, env, url);
     if (!env.ACCESS_TOKEN || url.pathname !== `/${env.ACCESS_TOKEN}/mcp`) {
       return new Response('Not found', { status: 404 });
     }
@@ -481,6 +502,7 @@ async function callTool({ name, arguments: args = {} }, env) {
     if (name === 'update_trip_item') return await updateTripItem(args, env);
     if (name === 'create_route') return await createRoute(args, env);
     if (name === 'update_route') return await updateRoute(args, env);
+    if (name === 'usage_report') return await usageReport(args, env);
     return toolText(`Unknown tool: ${name}`, true);
   } catch (err) {
     return toolText(`The backend could not be reached: ${err && err.message ? err.message : err}`, true);
@@ -498,7 +520,7 @@ async function addPlaces({ places }, env) {
     notes: text(p.notes),
     link: text(p.link),
   }));
-  const reply = await backend(env, { action: 'inbox', rows });
+  const reply = await backend(env, { action: 'inbox', rows, by: 'claude' });
   if (!reply.ok) return toolText(`Backend error: ${reply.error || JSON.stringify(reply)}`, true);
   const lines = (reply.results || []).map((r) => `${r.result}: ${r.spot}`);
   return toolText(lines.length ? lines.join('\n') : 'Nothing was imported.');
@@ -1254,61 +1276,560 @@ const picture = (row, details) => {
   return ` — picture: ${row.imageUrl}`;
 };
 
-/**
- * Calls the Apps Script API. It answers every POST with a redirect to a one-shot URL that only
- * works with the cookies the redirect set, so the hop is followed by hand with those cookies.
- */
-/** What an answer to each action must carry, so a reply meant for an earlier call is spotted. */
-const ANSWERS = { pull: 'changes', push: 'accepted', inbox: 'results', ping: 'serverTime' };
+// ---------------------------------------------------------------------------------------------
+// The backend: the app's rows in D1, behind the contract the sheet's Apps Script used to serve
+// ---------------------------------------------------------------------------------------------
+
+/** The tables the phones sync. Checked against the sheet's SCHEMA in contract.test.mjs. */
+const TABLES = ['Users', 'Countries', 'Cities', 'Spots', 'Links', 'Trips', 'TripItems', 'Routes', 'RouteStops'];
+
+/** Every row belongs to one shared space. Until spaces exist there is only this one. */
+const HOME_CIRCLE = 'home';
 
 /**
- * Calls the backend and insists on an answer to the call actually made.
- *
- * Apps Script redirects each POST to a single-use URL, and asking twice in quick succession can
- * hand back the previous call's body. Unnoticed, a pull answered by a push reads as an empty
- * database, which would look like every saved place had vanished.
+ * How far back of "now" a pull tells the phone to ask from next time. A push stamps its rows with
+ * the moment it started and writes them a little later; a pull landing in between would otherwise
+ * hand out a later time than those rows carry, and no phone would ever ask for them again.
+ * Getting a row twice is harmless, missing one is not.
  */
-async function backend(env, body) {
-  const expected = ANSWERS[body.action];
-  let last;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    last = await backendOnce(env, body);
-    // A sign-in or error page instead of JSON is the same stale-URL hiccup, and passes on a retry.
-    const stale = (!last.ok && String(last.error).startsWith('not JSON')) || (last.ok && expected && !(expected in last));
-    if (!stale) return last;
-    await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
-  }
-  return { ok: false, error: `the backend answered something other than the ${body.action} that was asked for` };
+const PULL_OVERLAP_MS = 30000;
+
+/** Rows per write statement, to stay far inside D1's limit on one value's size. */
+const WRITE_CHUNK = 100;
+
+/**
+ * One table holds every synced row, its columns as a JSON object of strings: the sync contract is
+ * maps of strings already, so a new column in the app needs nothing here.
+ */
+const SCHEMA_SQL = [
+  `CREATE TABLE IF NOT EXISTS rows (
+     tbl TEXT NOT NULL, id TEXT NOT NULL, circle_id TEXT NOT NULL DEFAULT 'home',
+     updated_at INTEGER NOT NULL, synced_at INTEGER NOT NULL, data TEXT NOT NULL,
+     PRIMARY KEY (tbl, id))`,
+  'CREATE INDEX IF NOT EXISTS rows_synced ON rows (synced_at)',
+  `CREATE TABLE IF NOT EXISTS usage (
+     day TEXT NOT NULL, device TEXT NOT NULL, version TEXT NOT NULL, kind TEXT NOT NULL,
+     user TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL,
+     PRIMARY KEY (day, device, version, kind))`,
+  'CREATE TABLE IF NOT EXISTS hours_cache (place_id TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, hours TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, value INTEGER NOT NULL)',
+];
+
+const readyDatabases = new WeakSet();
+
+/** Creates the tables the first time a Worker instance meets the database. */
+async function ensureSchema(db) {
+  if (readyDatabases.has(db)) return;
+  await db.batch(SCHEMA_SQL.map((sql) => db.prepare(sql)));
+  readyDatabases.add(db);
 }
 
-async function backendOnce(env, body) {
-  let response = await fetch(env.SHEETS_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, secret: env.SHEETS_SECRET }),
-    redirect: 'manual',
-  });
-  // A large answer goes through more than one redirect; each hop may set cookies the next needs.
-  const cookies = {};
-  for (let hop = 0; hop < 5 && response.status >= 300 && response.status < 400; hop++) {
-    const location = response.headers.get('Location');
-    if (!location) break;
-    (response.headers.getSetCookie ? response.headers.getSetCookie() : []).forEach((c) => {
-      const [name, ...rest] = c.split(';')[0].split('=');
-      cookies[name.trim()] = rest.join('=');
-    });
-    const jar = Object.keys(cookies).map((k) => `${k}=${cookies[k]}`).join('; ');
-    response = await fetch(new URL(location, env.SHEETS_URL), {
-      headers: jar ? { Cookie: jar } : {},
-      redirect: 'manual',
-    });
-  }
-  const raw = await response.text();
+/** POST /api: what the phones (and the import tools) call, with the shared password in the body. */
+async function api(request, env, url) {
+  if (request.method !== 'POST') return jsonResponse({ ok: true, service: 'holiday-planner' });
+  let body;
   try {
-    return JSON.parse(raw);
+    body = await request.json();
   } catch (err) {
-    return { ok: false, error: `not JSON (HTTP ${response.status}): ${raw.slice(0, 200)}` };
+    return jsonResponse({ ok: false, error: 'bad_json' });
   }
+  const secret = (env.SHEETS_SECRET || '').trim();
+  if (!secret || !body || body.secret !== secret) return jsonResponse({ ok: false, error: 'unauthorized' });
+  try {
+    return jsonResponse(await dispatch(env, body, url.origin));
+  } catch (err) {
+    return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+/** One backend call, already allowed. Every answer carries `ok`, as the sheet's did. */
+async function dispatch(env, body, origin) {
+  if (!env.DB) return { ok: false, error: 'no_database' };
+  await ensureSchema(env.DB);
+  switch (body.action) {
+    case 'ping':
+      return { ok: true, serverTime: Date.now() };
+    case 'pull':
+      return pull(env.DB, body);
+    case 'push':
+      return push(env.DB, body);
+    case 'inbox':
+      return inbox(env, body);
+    case 'hours':
+      return hours(env, body);
+    case 'usage':
+      return reportUsage(env.DB, body);
+    case 'image':
+      return saveImage(env, body, origin);
+    case 'deleteImage':
+      // Only pictures from the Drive days come this way, and Drive is no longer ours to tidy.
+      return { ok: true, serverTime: Date.now(), trashed: false };
+    default:
+      return { ok: false, error: 'unknown_action' };
+  }
+}
+
+/** The connector's tools call the backend in-process, with the same bodies the phones send. */
+const backend = (env, body) => dispatch(env, body, '');
+
+/** Every row stamped at or after `since`. Duplicates are harmless; missed rows are not. */
+async function pull(db, body) {
+  const now = Date.now();
+  const since = Number(body.since) || 0;
+  const wanted = Array.isArray(body.tables) ? body.tables.filter((t) => TABLES.includes(t)) : TABLES;
+  const found = await db
+    .prepare('SELECT tbl, synced_at, data FROM rows WHERE synced_at >= ?1 AND tbl IN (SELECT value FROM json_each(?2))')
+    .bind(since, JSON.stringify(wanted))
+    .all();
+  const changes = {};
+  for (const r of found.results) {
+    (changes[r.tbl] ||= []).push({ ...JSON.parse(r.data), syncedAt: String(r.synced_at) });
+  }
+  return { ok: true, serverTime: now - PULL_OVERLAP_MS, changes };
+}
+
+const cell = (value) => (value === null || value === undefined ? '' : String(value));
+
+/**
+ * Upserts rows with last-write-wins on updatedAt. A row may carry only some columns (the connector
+ * sends just what it changed); the rest keep what they had.
+ */
+async function push(db, body) {
+  const now = Date.now();
+  const rowsByTable = body.rows || {};
+  let accepted = 0;
+  const skipped = [];
+  const errors = [];
+
+  for (const name of Object.keys(rowsByTable)) {
+    if (!TABLES.includes(name)) {
+      errors.push({ table: name, error: 'unknown_table' });
+      continue;
+    }
+    const incoming = rowsByTable[name];
+    if (!Array.isArray(incoming) || incoming.length === 0) continue;
+
+    const valid = [];
+    for (const row of incoming) {
+      const id = row && row.id !== undefined && row.id !== null ? String(row.id) : '';
+      const updatedAt = row ? Number(row.updatedAt) : NaN;
+      if (id === '' || row.updatedAt === '' || row.updatedAt === null || !isFinite(updatedAt)) {
+        errors.push({ table: name, id, error: 'invalid_row' });
+        continue;
+      }
+      valid.push({ id, updatedAt, row });
+    }
+    if (valid.length === 0) continue;
+
+    const stored = await db
+      .prepare('SELECT id, updated_at, data FROM rows WHERE tbl = ?1 AND id IN (SELECT value FROM json_each(?2))')
+      .bind(name, JSON.stringify(valid.map((v) => v.id)))
+      .all();
+    const current = new Map(stored.results.map((r) => [r.id, { updatedAt: r.updated_at, data: JSON.parse(r.data) }]));
+
+    const writes = new Map();
+    for (const v of valid) {
+      const before = writes.get(v.id) || current.get(v.id);
+      if (before && before.updatedAt >= v.updatedAt) {
+        skipped.push(v.id);
+        continue;
+      }
+      const data = { ...(before ? before.data : {}) };
+      for (const [key, value] of Object.entries(v.row)) {
+        if (key !== '' && key !== 'syncedAt') data[key] = cell(value);
+      }
+      writes.set(v.id, { updatedAt: v.updatedAt, data });
+      accepted++;
+    }
+
+    const payload = [...writes].map(([id, w]) => ({ id, updatedAt: w.updatedAt, data: JSON.stringify(w.data) }));
+    for (let at = 0; at < payload.length; at += WRITE_CHUNK) {
+      await db
+        .prepare(
+          `INSERT INTO rows (tbl, id, circle_id, updated_at, synced_at, data)
+           SELECT ?1, json_extract(value, '$.id'), ?2, json_extract(value, '$.updatedAt'), ?3, json_extract(value, '$.data')
+           FROM json_each(?4) WHERE 1
+           ON CONFLICT (tbl, id) DO UPDATE SET
+             updated_at = excluded.updated_at, synced_at = excluded.synced_at, data = excluded.data`,
+        )
+        .bind(name, HOME_CIRCLE, now, JSON.stringify(payload.slice(at, at + WRITE_CHUNK)))
+        .run();
+    }
+  }
+  return { ok: true, serverTime: now, accepted, skipped, errors };
+}
+
+/** A picture sent as text inside JSON, for a phone built without the photo address. Kept in R2. */
+async function saveImage(env, body, origin) {
+  if (!env.PHOTOS) return { ok: false, error: 'no_photo_bucket' };
+  if (!body.data) return { ok: false, error: 'no_data' };
+  const type = text(body.mimeType) || 'image/jpeg';
+  const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
+  const key = `${crypto.randomUUID()}.${extension}`;
+  const bytes = Uint8Array.from(atob(body.data), (c) => c.charCodeAt(0));
+  await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: type } });
+  return { ok: true, serverTime: Date.now(), url: `${origin}/photos/${key}`, fileId: key };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Usage: what the phones asked Google for, so the free allowances can be watched
+// ---------------------------------------------------------------------------------------------
+
+const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** Google's bills run on Pacific time, so that is the month a lookup counts towards. */
+const billingMonth = (ms) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' })
+    .formatToParts(new Date(ms));
+  const part = (type) => parts.find((p) => p.type === type).value;
+  return `${part('year')}-${part('month')}`;
+};
+
+/** Adds counts ({day, kind, count}) for one phone and app version to what is already there. */
+async function countUsage(db, who, counts) {
+  if (counts.length === 0) return;
+  await db
+    .prepare(
+      `INSERT INTO usage (day, device, version, kind, user, count)
+       SELECT json_extract(value, '$.day'), ?1, ?2, json_extract(value, '$.kind'), ?3, json_extract(value, '$.count')
+       FROM json_each(?4) WHERE 1
+       ON CONFLICT (day, device, version, kind) DO UPDATE SET count = count + excluded.count, user = excluded.user`,
+    )
+    .bind(who.device, who.version, who.user, JSON.stringify(counts))
+    .run();
+}
+
+const whoOf = (body) => ({
+  device: text(body.device).slice(0, 64) || 'unknown',
+  version: text(body.version).slice(0, 64),
+  user: text(body.user).slice(0, 64),
+});
+
+/** API entry: a phone handing in what it counted since it last got through. */
+async function reportUsage(db, body) {
+  const counts = (Array.isArray(body.counts) ? body.counts : [])
+    .slice(0, 500)
+    .map((c) => ({ day: text(c && c.day), kind: text(c && c.kind).slice(0, 32), count: Math.floor(Number(c && c.count)) }))
+    .filter((c) => validDate(c.day) && c.kind && c.count > 0 && c.count < 1e6);
+  await countUsage(db, whoOf(body), counts);
+  return { ok: true, serverTime: Date.now(), recorded: counts.length };
+}
+
+const KIND_NOTES = {
+  autocomplete: 'suggestion requests while typing',
+  details: 'places picked from the suggestions',
+  find: 'Google ids found by name (free)',
+  hours: 'opening-hours lookups that reached Google',
+  hours_cached: 'opening hours answered from memory (free)',
+  hours_sdk: 'opening-hours lookups a phone made directly, outside the limit',
+  geocode: 'places located for the connector',
+};
+
+async function usageReport(args, env) {
+  if (!env.DB) return toolText('No database is bound to the Worker.', true);
+  await ensureSchema(env.DB);
+  const month = /^\d{4}-\d{2}$/.test(text(args.month)) ? text(args.month) : billingMonth(Date.now());
+  const found = await env.DB
+    .prepare('SELECT day, device, version, kind, user, count FROM usage WHERE day LIKE ?1 ORDER BY day')
+    .bind(`${month}-%`)
+    .all();
+  const charged = await env.DB.prepare('SELECT value FROM counters WHERE key = ?1').bind(`hours:${month}`).first('value');
+  const people = await pull(env.DB, { since: 0, tables: ['Users'] });
+  const nameOf = (id) => ((people.changes.Users || []).find((u) => u.id === id) || {}).name || (id ? 'someone' : 'nobody signed in');
+
+  const tally = (keyOf) => {
+    const groups = new Map();
+    for (const r of found.results) {
+      const kinds = groups.get(keyOf(r)) || new Map();
+      kinds.set(r.kind, (kinds.get(r.kind) || 0) + r.count);
+      groups.set(keyOf(r), kinds);
+    }
+    return groups;
+  };
+  const kindsLine = (kinds) => [...kinds].sort().map(([k, n]) => `${k} ${n}`).join(', ');
+
+  const lines = [`Usage in ${month}`];
+  lines.push(`Opening-hours lookups counted towards Google's free 1,000: ${charged || 0} (limit ${hoursLimit(env)})`);
+  if (found.results.length === 0) {
+    lines.push('No phone has reported anything for this month.');
+    return toolText(lines.join('\n'));
+  }
+  lines.push(`Total: ${kindsLine(tally(() => 'all').get('all'))}`);
+  lines.push('By person, phone and app version:');
+  for (const [key, kinds] of tally((r) => `${nameOf(r.user)}, phone ${r.device.slice(0, 8)}, app ${r.version || '?'}`)) {
+    lines.push(`  ${key}: ${kindsLine(kinds)}`);
+  }
+  lines.push('By day:');
+  for (const [day, kinds] of tally((r) => r.day)) lines.push(`  ${day}: ${kindsLine(kinds)}`);
+  lines.push('What the words mean:');
+  const seen = new Set(found.results.map((r) => r.kind));
+  for (const kind of [...seen].sort()) lines.push(`  ${kind}: ${KIND_NOTES[kind] || 'not described'}`);
+  return toolText(lines.join('\n'));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Opening hours: the one Google call that can cost money, so it is made here and counted
+// ---------------------------------------------------------------------------------------------
+
+/** How long an answer is handed out again before Google is asked afresh. */
+const HOURS_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
+
+const hoursLimit = (env) => Number(env.HOURS_MONTHLY_LIMIT) || 950;
+
+/**
+ * API entry: a place's weekly hours in the form the app stores them, `yyyy-MM-dd|what` (see
+ * OpeningHours in the app). Answers kept for a week are shared by everyone who saved the place,
+ * and a month's lookups stop at the limit rather than run into Google's paid tier.
+ */
+async function hours(env, body) {
+  const placeId = text(body.placeId);
+  if (!placeId) return { ok: false, error: 'no_place_id' };
+  const key = (env.GOOGLE_KEY || '').trim();
+  if (!key) return { ok: false, error: 'hours_unconfigured' };
+  const db = env.DB;
+  const now = Date.now();
+  const who = whoOf(body);
+
+  const kept = await db.prepare('SELECT fetched_at, hours FROM hours_cache WHERE place_id = ?1').bind(placeId).first();
+  if (kept && now - kept.fetched_at < HOURS_CACHE_MS) {
+    await countUsage(db, who, [{ day: utcDay(now), kind: 'hours_cached', count: 1 }]);
+    return { ok: true, serverTime: now, hours: kept.hours, cached: true };
+  }
+
+  // Counted before Google is asked, so two phones at once cannot both slip under the limit.
+  const used = await db
+    .prepare('INSERT INTO counters (key, value) VALUES (?1, 1) ON CONFLICT (key) DO UPDATE SET value = value + 1 RETURNING value')
+    .bind(`hours:${billingMonth(now)}`)
+    .first('value');
+  if (used > hoursLimit(env)) return { ok: false, error: 'hours_limit' };
+
+  const response = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+    headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'regularOpeningHours.periods' },
+  });
+  await countUsage(db, who, [{ day: utcDay(now), kind: 'hours', count: 1 }]);
+  if (!response.ok) return { ok: false, error: `google_${response.status}` };
+  const place = await response.json();
+  const answer = `${utcDay(now)}|${encodeHours(((place.regularOpeningHours || {}).periods) || [])}`;
+  await db
+    .prepare('INSERT INTO hours_cache (place_id, fetched_at, hours) VALUES (?1, ?2, ?3) ON CONFLICT (place_id) DO UPDATE SET fetched_at = excluded.fetched_at, hours = excluded.hours')
+    .bind(placeId, now, answer)
+    .run();
+  return { ok: true, serverTime: now, hours: answer, cached: false };
+}
+
+/**
+ * Google's periods as the app writes them: "none", "always", or `DHHMM-DHHMM` stretches with
+ * Monday as day 1. Always open comes as one period with no close; a period missing either end
+ * otherwise is dropped rather than guessed at.
+ */
+function encodeHours(periods) {
+  if (periods.length === 1 && periods[0].open && !periods[0].close) return 'always';
+  const two = (n) => String(n || 0).padStart(2, '0');
+  const end = (point) => `${point.day === 0 ? 7 : point.day}${two((point.hour || 0) % 24)}${two(point.minute)}`;
+  const stretches = periods.filter((p) => p.open && p.close).map((p) => `${end(p.open)}-${end(p.close)}`);
+  return stretches.length ? stretches.join(' ') : 'none';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inbox: places in plain words become countries, cities and spots
+// ---------------------------------------------------------------------------------------------
+
+const INBOX_TABLES = ['Countries', 'Cities', 'Spots', 'Links'];
+
+/** Each place costs one or two calls to Google, and a Worker may only make so many per request. */
+const INBOX_MAX = 20;
+
+/**
+ * API entry: files the given places ({country, city, spot, type, priority, notes, link}), each
+ * located once, which also settles which country it is in, then put under an existing country and
+ * city or new ones. Returns one result per place: done, exists, or why it failed.
+ */
+async function inbox(env, body) {
+  const entries = (Array.isArray(body.rows) ? body.rows : [])
+    .map((r) => ({
+      country: text(r.country), city: text(r.city), spot: text(r.spot), type: text(r.type),
+      priority: text(r.priority), notes: text(r.notes), link: text(r.link),
+    }))
+    .filter((e) => e.spot || e.city || e.country);
+  const loaded = await pull(env.DB, { since: 0, tables: INBOX_TABLES });
+  const book = { env, author: text(body.by) || 'import', tables: {}, changed: {}, located: 0 };
+  for (const t of INBOX_TABLES) book.tables[t] = (loaded.changes[t] || []).filter((r) => r.deleted !== 'true');
+
+  const results = [];
+  for (const [n, entry] of entries.entries()) {
+    let outcome;
+    if (n >= INBOX_MAX) {
+      outcome = `failed: only ${INBOX_MAX} places fit in one go; send this one again`;
+    } else {
+      try {
+        outcome = await importOne(entry, book);
+      } catch (err) {
+        outcome = `failed: ${err && err.message ? err.message : err}`;
+      }
+    }
+    results.push({ spot: entry.spot, result: outcome });
+  }
+
+  const rows = {};
+  for (const t of Object.keys(book.changed)) rows[t] = [...book.changed[t].values()];
+  if (Object.keys(rows).length) {
+    const pushed = await push(env.DB, { rows });
+    if (pushed.errors.length) return { ok: false, error: `could not save: ${JSON.stringify(pushed.errors)}` };
+  }
+  const now = Date.now();
+  if (book.located) {
+    await countUsage(env.DB, { device: 'worker', version: '', user: '' }, [{ day: utcDay(now), kind: 'geocode', count: book.located }]);
+  }
+  return { ok: true, serverTime: now, results };
+}
+
+const changedRow = (book, table, row) => (book.changed[table] ||= new Map()).set(row.id, row);
+
+function inboxRow(book, table, now, fields) {
+  const row = {
+    id: crypto.randomUUID(), createdAt: now, createdBy: book.author, updatedAt: now, updatedBy: book.author,
+    deleted: 'false', ...fields,
+  };
+  book.tables[table].push(row);
+  changedRow(book, table, row);
+  return row;
+}
+
+async function importOne(entry, book) {
+  const now = String(Date.now());
+  const { Countries, Cities, Spots } = book.tables;
+  const spotName = entry.spot || entry.city || entry.country;
+  const query = [entry.spot, entry.city, entry.country].filter(Boolean).join(', ');
+  const geo = await geocode(book, query);
+  if (!geo) return `failed: could not locate "${query}"`;
+  if (!geo.isoCode) return `failed: no country found for "${query}"`;
+  const countryName = entry.country || geo.countryName || geo.isoCode;
+
+  let country = Countries.find((r) => text(r.isoCode).toUpperCase() === geo.isoCode);
+  if (!country) {
+    country = inboxRow(book, 'Countries', now, {
+      name: countryName, isoCode: geo.isoCode,
+      sortKey: topSortKey(Countries, (r) => r.priority !== 'HIGH'),
+      priority: 'NORMAL', imageUrl: '', imageSource: '',
+    });
+  }
+
+  const cityName = entry.city || geo.cityName || 'General';
+  let city = Cities.find((r) => r.countryId === country.id && text(r.name).toLowerCase() === cityName.toLowerCase());
+  if (!city) {
+    const cityGeo = entry.city ? await geocode(book, `${cityName}, ${countryName}`) : null;
+    city = inboxRow(book, 'Cities', now, {
+      countryId: country.id, name: cityName, googlePlaceId: '',
+      lat: cityGeo ? String(cityGeo.lat) : '', lng: cityGeo ? String(cityGeo.lng) : '',
+      sortKey: topSortKey(Cities, (r) => r.countryId === country.id && r.priority !== 'HIGH'),
+      priority: 'NORMAL', imageUrl: '', notes: '', imageSource: '',
+    });
+  }
+
+  if (Spots.some((r) => r.parentCityId === city.id && text(r.name).toLowerCase() === spotName.toLowerCase())) return 'exists';
+
+  const link = entry.link;
+  const isMapsLink = /google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(link);
+  const priority = parsePriority(entry.priority);
+  const spot = inboxRow(book, 'Spots', now, {
+    parentCityId: city.id, name: spotName, type: parseType(entry.type), googlePlaceId: '',
+    lat: entry.spot ? String(geo.lat) : '', lng: entry.spot ? String(geo.lng) : '', address: geo.address || '',
+    mapsUrl: isMapsLink ? link : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`,
+    notes: entry.notes, status: 'UNVISITED',
+    sortKey: topSortKey(Spots, (r) => r.parentCityId === city.id && (r.priority === 'HIGH') === (priority === 'HIGH')),
+    priority, imageUrl: '', parentCountryId: '', marks: '', openingHours: '', imageSource: '',
+  });
+  // A city rises to the top of its group when a spot arrives in it, as it does in the app.
+  liftCity(book, city, now);
+
+  if (link !== '' && !isMapsLink) {
+    inboxRow(book, 'Links', now, {
+      spotId: spot.id, cityId: '', countryId: '', url: link, source: linkSource(link), note: '',
+    });
+  }
+  return 'done';
+}
+
+/** Google's geocoder, which also says which country and city a place is in. Null when it has no idea. */
+async function geocode(book, query) {
+  const key = (book.env.GOOGLE_KEY || '').trim();
+  if (!key) throw new Error('GOOGLE_KEY is not set on the Worker, so places cannot be located');
+  book.located++;
+  const response = await fetch(
+    `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${encodeURIComponent(key)}`,
+  );
+  const answer = await response.json();
+  if (answer.status !== 'OK' && answer.status !== 'ZERO_RESULTS') {
+    throw new Error(`Google's geocoder said ${answer.status}${answer.error_message ? `: ${answer.error_message}` : ''}`);
+  }
+  const hit = answer.results && answer.results[0];
+  if (!hit) return null;
+  const out = { lat: hit.geometry.location.lat, lng: hit.geometry.location.lng, address: hit.formatted_address };
+  const parts = hit.address_components || [];
+  const partOf = (...types) => parts.find((p) => (p.types || []).some((t) => types.includes(t)));
+  const land = partOf('country');
+  if (land) {
+    out.isoCode = String(land.short_name).toUpperCase();
+    out.countryName = land.long_name;
+  }
+  const town = partOf('locality', 'postal_town') || partOf('administrative_area_level_2');
+  if (town) out.cityName = town.long_name;
+  return out;
+}
+
+function parseType(value) {
+  const t = value.toLowerCase();
+  if (/rest|food|eat|cafe|café|bar/.test(t)) return 'RESTAURANT';
+  if (/acc|hotel|stay|sleep|hostel|camp|b&b/.test(t)) return 'ACCOMMODATION';
+  return 'POI';
+}
+
+const parsePriority = (value) => (['high', 'must', 'yes', 'x', '1', '!'].includes(value.toLowerCase()) ? 'HIGH' : 'NORMAL');
+
+function linkSource(url) {
+  const u = url.toLowerCase();
+  if (u.includes('instagram.com')) return 'INSTAGRAM';
+  if (u.includes('tiktok.com')) return 'TIKTOK';
+  if (u.includes('youtube.com') || u.includes('youtu.be')) return 'YOUTUBE';
+  return 'WEB';
+}
+
+/** The first sort key among the rows the predicate selects, leaving out [excludingId]; null if none. */
+function firstSortKey(rows, predicate, excludingId) {
+  let first = null;
+  for (const r of rows) {
+    if (r.id === excludingId || !predicate(r)) continue;
+    if (first === null || text(r.sortKey) < first) first = text(r.sortKey);
+  }
+  return first;
+}
+
+/** A sort key before every row the predicate selects: a new one goes to the top, as in the app. */
+const topSortKey = (rows, predicate) => sortKeyMidpoint('', firstSortKey(rows, predicate));
+
+/** Moves [city] to the top of its country's cities of the same priority, unless it is there already. */
+function liftCity(book, city, now) {
+  const high = city.priority === 'HIGH';
+  const first = firstSortKey(book.tables.Cities, (r) => r.countryId === city.countryId && (r.priority === 'HIGH') === high, city.id);
+  if (first === null || (city.sortKey && city.sortKey < first)) return;
+  city.sortKey = sortKeyMidpoint('', first);
+  city.updatedAt = now;
+  city.updatedBy = book.author;
+  changedRow(book, 'Cities', city);
+}
+
+/** Fractional base-62 keys: a port of the app's SortKey.between(before, after). */
+function sortKeyMidpoint(before, after) {
+  if (after !== null) {
+    let shared = 0;
+    while (shared < after.length && (shared < before.length ? before[shared] : KEY_DIGITS[0]) === after[shared]) shared++;
+    if (shared > 0) return after.substring(0, shared) + sortKeyMidpoint(before.substring(shared), after.substring(shared));
+  }
+  const low = before === '' ? 0 : KEY_DIGITS.indexOf(before[0]);
+  const high = after === null ? KEY_DIGITS.length : KEY_DIGITS.indexOf(after[0]);
+  if (high - low > 1) return KEY_DIGITS[Math.floor((low + high + 1) / 2)];
+  if (after !== null && after.length > 1) return after.substring(0, 1);
+  return KEY_DIGITS[low] + sortKeyMidpoint(before.substring(1), null);
 }
 
 const text = (v) => (v === undefined || v === null ? '' : String(v).trim());

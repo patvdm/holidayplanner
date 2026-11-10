@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.pat.app.holidayplanner.data.repo.UsageReporter
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -20,9 +21,14 @@ class SyncWorker(
 ) : CoroutineWorker(context, params), KoinComponent {
 
     private val repository: SyncRepository by inject()
+    private val usage: UsageReporter by inject()
 
     override suspend fun doWork(): Result = repository.sync().fold(
-        onSuccess = { Result.success() },
+        onSuccess = {
+            // The backend was just reached, so the usage counts will get through now too.
+            usage.flush()
+            Result.success()
+        },
         onFailure = { error ->
             Log.w(TAG, "sync failed on attempt $runAttemptCount: ${error.message}")
             if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()

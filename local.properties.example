@@ -6,10 +6,12 @@
 #
 # Step-by-step: docs/your-own-copy.md
 
-# --- Required: your Google Sheet backend (guide step 2) ---------------------------------------
-# The Apps Script web app URL, ending in /exec.
+# --- Required: the backend (guide step 2) ------------------------------------------------------
+# Either the Apps Script web app URL, ending in /exec, or, once the Cloudflare Worker has its
+# database (tools/mcp/README.md), https://holiday-planner.your-name.workers.dev/api
 SHEETS_URL=
-# The same long random string you saved as the script property SECRET.
+# The same long random string you saved as the script property SECRET, and as the Worker's
+# SHEETS_SECRET.
 SHEETS_SECRET=
 
 # --- Recommended: Google Maps key, for the map and place search (guide step 4) ------------------

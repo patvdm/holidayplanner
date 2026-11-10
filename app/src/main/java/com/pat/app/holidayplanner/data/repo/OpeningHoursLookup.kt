@@ -3,6 +3,7 @@ package com.pat.app.holidayplanner.data.repo
 import android.util.Log
 import com.pat.app.holidayplanner.data.local.SpotEntity
 import com.pat.app.holidayplanner.data.local.dao.SpotDao
+import com.pat.app.holidayplanner.data.remote.HoursLimitException
 import com.pat.app.holidayplanner.data.remote.PlacesSearch
 import com.pat.app.holidayplanner.domain.OpeningHours
 import com.pat.app.holidayplanner.domain.Priority
@@ -59,6 +60,7 @@ class OpeningHoursLookup(
     private val busyIds = MutableStateFlow<Set<String>>(emptySet())
     private val failedIds = MutableStateFlow<Set<String>>(emptySet())
     private val runState = MutableStateFlow<HoursRun?>(null)
+    private val limitState = MutableStateFlow(false)
 
     /** False without a Places key, in which case there is nothing to offer. */
     val isAvailable: Boolean get() = places.isConfigured
@@ -68,6 +70,9 @@ class OpeningHoursLookup(
 
     /** Spots whose last lookup could not reach Google, until they are tried again. */
     val failed: StateFlow<Set<String>> = failedIds.asStateFlow()
+
+    /** True once the backend has said this month's lookups are used up, until one gets through again. */
+    val limitReached: StateFlow<Boolean> = limitState.asStateFlow()
 
     /** The run over a trip or a city, while it goes and once it is done, until dismissed. */
     val run: StateFlow<HoursRun?> = runState.asStateFlow()
@@ -94,7 +99,7 @@ class OpeningHoursLookup(
         if (due.isEmpty() || runState.value?.finished == false) return
         runState.value = HoursRun(runId, name, total = due.size)
         scope.launch {
-            due.forEach { spot ->
+            for (spot in due) {
                 val hours = fetch(spot)
                 runState.update { run ->
                     run?.copy(
@@ -102,6 +107,11 @@ class OpeningHoursLookup(
                         found = run.found + if (hours != null && !hours.unknown) 1 else 0,
                         unreached = run.unreached + if (hours == null) 1 else 0,
                     )
+                }
+                if (limitState.value) {
+                    // Nothing more will get through this month, so the rest are not asked about.
+                    runState.update { it?.copy(done = it.total, unreached = it.unreached + it.total - it.done) }
+                    break
                 }
                 delay(PAUSE_MS)
             }
@@ -121,8 +131,14 @@ class OpeningHoursLookup(
                 // Nothing by that name here: Google has no hours to give, and that is an answer.
                 if (placeId == null) OpeningHours.unknown(today) else places.openingHours(placeId).getOrThrow()
             }
-            .onSuccess { spots.setOpeningHours(spot.meta.id, it.encode()) }
-            .onFailure { Log.w(TAG, "${spot.name}: not reached (${it.message})") }
+            .onSuccess {
+                limitState.value = false
+                spots.setOpeningHours(spot.meta.id, it.encode())
+            }
+            .onFailure {
+                if (it is HoursLimitException) limitState.value = true
+                Log.w(TAG, "${spot.name}: not reached (${it.message})")
+            }
             .getOrNull()
     }
 

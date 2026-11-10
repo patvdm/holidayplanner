@@ -116,7 +116,7 @@ tasks.named("preBuild") {
 val connectorContractTest = tasks.register<Exec>("connectorContractTest") {
     description = "Checks the claude.ai connector against tools/mcp/contract.json and backend/Code.gs."
     workingDir = rootDir
-    commandLine("node", "--test", "tools/mcp/contract.test.mjs")
+    commandLine("node", "--test", "tools/mcp/contract.test.mjs", "tools/mcp/backend.test.mjs")
     onlyIf("Node is installed") {
         runCatching { ProcessBuilder("node", "--version").start().waitFor() == 0 }.getOrDefault(false)
     }

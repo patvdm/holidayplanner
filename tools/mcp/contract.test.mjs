@@ -21,7 +21,7 @@ function load(path, extra = '') {
 }
 
 // `const` at a script's top level does not land on the sandbox, so the names wanted are copied out.
-const worker = load('./worker.js', 'globalThis.TOOLS = TOOLS;');
+const worker = load('./worker.js', 'globalThis.TOOLS = TOOLS; globalThis.TABLES = TABLES;');
 const backend = load('../../backend/Code.gs', 'globalThis.SCHEMA = SCHEMA;');
 
 function assertColumns(table, row) {
@@ -37,6 +37,10 @@ test('new rows only use columns the sheet has', () => {
   assertColumns('Routes', worker.newRoute(now, {}));
   assertColumns('RouteStops', worker.newStop(now, 'r', 's', 'V'));
   assertColumns('TripItems', worker.newTripItem(now, 't', 'SPOT', '2026-11-07', {}));
+});
+
+test('the database takes the tables the sheet had', () => {
+  assert.deepEqual(Array.from(worker.TABLES), Object.keys(backend.SCHEMA));
 });
 
 test('sort keys follow the app', () => {

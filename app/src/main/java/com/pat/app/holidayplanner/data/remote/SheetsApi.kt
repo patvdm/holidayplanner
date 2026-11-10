@@ -4,6 +4,8 @@ import android.util.Base64
 import android.util.Log
 import com.pat.app.holidayplanner.BuildConfig
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.domain.OpeningHours
+import com.pat.app.holidayplanner.domain.UsageKey
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -25,7 +27,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -46,15 +50,20 @@ private const val ATTEMPTS = 2
 /** The backend the app talks to: BuildConfig values unless overridden in Settings → Advanced. */
 data class BackendConfig(val url: String, val secret: String, val overridden: Boolean)
 
-/** [worthRetrying] is set for the answers that are not really answers, such as a sign-in page. */
+/**
+ * [worthRetrying] is set for the answers that are not really answers, such as a sign-in page.
+ * [reason] is the backend's own word for a refusal, such as "unknown_action"; blank otherwise.
+ */
 class SheetsException(
     message: String,
     cause: Throwable? = null,
     val worthRetrying: Boolean = false,
+    val reason: String = "",
 ) : Exception(message, cause)
 
 /**
- * HTTP client for the Apps Script web app. Every call is a JSON POST to the /exec URL.
+ * HTTP client for the backend. Every call is a JSON POST to one address: the Cloudflare Worker's
+ * /api, or the Apps Script /exec URL it replaced, which speaks the same contract.
  *
  * Apps Script answers a POST with a 302 to script.googleusercontent.com that must be fetched with
  * GET. OkHttp does exactly that when it follows redirects itself, so redirects are left to the
@@ -64,9 +73,9 @@ class SheetsException(
  * HTTP 200, so the `ok` field in the body is what decides success.
  */
 class SheetsApi(
-    prefs: AppPreferences,
+    private val prefs: AppPreferences,
     private val client: HttpClient = defaultClient(),
-) : SheetsBackend, ImageStore {
+) : SheetsBackend, ImageStore, HoursBackend {
 
     val config: Flow<BackendConfig> = prefs.backendOverride.map { override ->
         BackendConfig(
@@ -110,6 +119,40 @@ class SheetsApi(
         if (fileId.isEmpty()) return Result.success(Unit)
         return call("deleteImage") { put("fileId", fileId) }.map { }
     }
+
+    override suspend fun openingHours(googlePlaceId: String): Result<OpeningHours> {
+        val who = who()
+        return call("hours") {
+            put("placeId", googlePlaceId)
+            who.forEach { (key, value) -> put(key, value) }
+        }.mapCatching { body ->
+            OpeningHours.parse(body.str("hours")) ?: throw SheetsException("Unreadable hours: ${body.str("hours")}")
+        }
+    }
+
+    /** Hands in what this phone asked Google for, so use can be seen per phone, day and version. */
+    suspend fun reportUsage(counts: Map<UsageKey, Int>): Result<Unit> {
+        val who = who()
+        return call("usage") {
+            who.forEach { (key, value) -> put(key, value) }
+            putJsonArray("counts") {
+                counts.forEach { (key, count) ->
+                    addJsonObject {
+                        put("day", key.day)
+                        put("kind", key.kind)
+                        put("count", count)
+                    }
+                }
+            }
+        }.map { }
+    }
+
+    /** Which phone, person and build is asking; none of it means anything outside the app. */
+    private suspend fun who(): Map<String, String> = mapOf(
+        "device" to prefs.deviceId(),
+        "user" to prefs.currentUserId.first().orEmpty(),
+        "version" to BuildConfig.VERSION_NAME,
+    )
 
     /** Drive pictures are served from lh3.googleusercontent.com/d/<file id>. */
     override fun owns(url: String): Boolean = url.contains(DRIVE_PICTURE_PATH)
@@ -176,7 +219,7 @@ class SheetsApi(
         val parsed = element as? JsonObject
         if (parsed == null || parsed["ok"]?.text() != "true") {
             val reason = parsed?.get("error")?.text() ?: body.take(BODY_PREVIEW_CHARS)
-            throw SheetsException("Backend error: $reason")
+            throw SheetsException("Backend error: $reason", reason = reason)
         }
         return parsed
     }
