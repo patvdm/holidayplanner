@@ -104,6 +104,25 @@ What the Worker adds on top of the sheet's contract:
 
 `node --test tools/mcp/backend.test.mjs` runs all of this against a real SQLite database.
 
+## Signing in and circles
+
+People sign in with Google, and everything saved belongs to a circle: a shared space with its
+members. Someone sees and changes only the circles they are in.
+
+- **Worker settings.** Two more values under *Variables and Secrets* (plain text is fine for both):
+  `GOOGLE_CLIENT_ID`, the *Web application* client ID from Google Cloud's Google Auth Platform, and
+  `OWNER_EMAILS`, the Google addresses (comma-separated) of the people whose plans were here before
+  sign-in existed. Owners land in the `home` circle, which holds everything saved until then;
+  anybody else starts with an empty circle of their own.
+- **Calls** (all to `/api`): `signin` trades Google's ID token for a session; with that session
+  instead of the shared password, `pull` and `push` are held to the caller's circles and every
+  row carries a `circleId`. `circles`, `createCircle`, `renameCircle`, `leaveCircle`, `invite`
+  and `join` manage the circles; `signout` ends one phone's session.
+- **Invitations** are a link, `https://<worker>/join/<code>`, good for a week. The page it opens
+  offers to open the app and shows the code to type in.
+- **The shared password** still works, for the import tools, the connector and builds of the app
+  from before sign-in. It reaches the `home` circle only.
+
 ## Photos (optional, makes photo uploads much faster)
 
 The same Worker can store the app's photos in Cloudflare R2 instead of Drive. Uploads skip the

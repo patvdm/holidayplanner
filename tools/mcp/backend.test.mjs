@@ -36,6 +36,7 @@ function fakeD1() {
 function fakeGoogle(calls) {
   return async (address) => {
     const url = String(address);
+    if (url === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({ keys: [googleSigning.jwk] });
     calls.push(url);
     if (url.startsWith('https://places.googleapis.com/v1/places/')) {
       return Response.json({
@@ -64,18 +65,57 @@ function fakeGoogle(calls) {
   };
 }
 
+/** A key pair standing in for Google's, so the tests can sign in as whoever they like. */
+const googleSigning = await (async () => {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true, ['sign', 'verify'],
+  );
+  return { privateKey: pair.privateKey, jwk: { ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'test-key', alg: 'RS256' } };
+})();
+
+const CLIENT_ID = 'test-client.apps.googleusercontent.com';
+const base64Url = (bytes) => Buffer.from(bytes).toString('base64url');
+
+/** An ID token as Google would hand the app, for the given person. */
+async function idToken(person, overrides = {}) {
+  const claims = {
+    iss: 'https://accounts.google.com', aud: CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 600,
+    sub: `sub-${person.email}`, email: person.email, email_verified: true, name: person.name, ...overrides,
+  };
+  const signed = `${base64Url(JSON.stringify({ alg: 'RS256', kid: 'test-key' }))}.${base64Url(JSON.stringify(claims))}`;
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', googleSigning.privateKey, new TextEncoder().encode(signed));
+  return `${signed}.${base64Url(new Uint8Array(signature))}`;
+}
+
 function start(extraEnv = {}) {
   const calls = [];
   const sandbox = {
-    crypto, console, Response, Request, URL, Headers, Intl, atob, fetch: fakeGoogle(calls),
+    crypto, console, Response, Request, URL, Headers, Intl, atob, TextEncoder, TextDecoder, fetch: fakeGoogle(calls),
   };
   vm.createContext(sandbox);
   const source = readFileSync(here('./worker.js'), 'utf8').replace(/^export default /m, 'var __default = ');
   vm.runInContext(`${source}\nglobalThis.encodeHours = encodeHours;`, sandbox);
-  const env = { DB: fakeD1(), SHEETS_SECRET: 's3cret', ACCESS_TOKEN: 'tok', GOOGLE_KEY: 'key', ...extraEnv };
-  const api = async (body) => {
-    const request = new Request('https://worker.test/api', { method: 'POST', body: JSON.stringify({ secret: 's3cret', ...body }) });
+  const env = {
+    DB: fakeD1(), SHEETS_SECRET: 's3cret', ACCESS_TOKEN: 'tok', GOOGLE_KEY: 'key', GOOGLE_CLIENT_ID: CLIENT_ID,
+    OWNER_EMAILS: 'pat@example.com, wife@example.com', ...extraEnv,
+  };
+  /** A call exactly as given, with no password added. */
+  const raw = async (body) => {
+    const request = new Request('https://worker.test/api', { method: 'POST', body: JSON.stringify(body) });
     return (await sandbox.__default.fetch(request, env)).json();
+  };
+  const api = (body) => raw({ secret: 's3cret', ...body });
+  /** Signs someone in and hands back a way to call the backend as them. */
+  const signIn = async (person, extra = {}) => {
+    const answer = await raw({ action: 'signin', idToken: await idToken(person), device: 'phone', ...extra });
+    assert.equal(answer.ok, true, JSON.stringify(answer));
+    const as = (body) => raw({ session: answer.session, ...body });
+    return Object.assign(as, { answer, userId: answer.account.userId, circleId: answer.circles[0].id });
+  };
+  const page = async (path) => {
+    const response = await sandbox.__default.fetch(new Request(`https://worker.test${path}`), env);
+    return { status: response.status, html: await response.text() };
   };
   const tool = async (name, args) => {
     const request = new Request('https://worker.test/tok/mcp', {
@@ -85,8 +125,12 @@ function start(extraEnv = {}) {
     const answer = await (await sandbox.__default.fetch(request, env)).json();
     return answer.result.content[0].text;
   };
-  return { api, tool, calls, sandbox, env };
+  return { api, raw, signIn, page, tool, calls, sandbox, env };
 }
+
+const PAT = { email: 'pat@example.com', name: 'Pat vd Merwe' };
+const ANNA = { email: 'anna@example.com', name: 'Anna Novak' };
+const BEN = { email: 'ben@example.com', name: 'Ben <b>Bold</b>' };
 
 const row = (id, updatedAt, fields = {}) => ({
   id, createdAt: '1', createdBy: 'u', updatedAt: String(updatedAt), updatedBy: 'u', deleted: 'false', ...fields,
@@ -245,4 +289,182 @@ test('a second place in a city goes above the first, and the city stays on top',
   const [castle, gorge] = ['Bled Castle', 'Vintgar Gorge'].map((n) => changes.Spots.find((s) => s.name === n));
   assert.ok(gorge.sortKey < castle.sortKey);
   assert.equal(changes.Cities.length, 1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Signing in and circles
+// ---------------------------------------------------------------------------------------------
+
+test('only a token Google signed for this app signs anyone in', async () => {
+  const { raw } = start();
+  const refused = { ok: false, error: 'bad_token' };
+  assert.deepEqual(await raw({ action: 'signin', idToken: 'nonsense' }), refused);
+  assert.deepEqual(await raw({ action: 'signin', idToken: await idToken(ANNA, { aud: 'another-app' }) }), refused);
+  assert.deepEqual(await raw({ action: 'signin', idToken: await idToken(ANNA, { exp: 1 }) }), refused);
+  assert.deepEqual(await raw({ action: 'signin', idToken: await idToken(ANNA, { iss: 'https://evil.example' }) }), refused);
+  const forged = (await idToken(ANNA)).replace(/\.[^.]+$/, '.AAAA');
+  assert.deepEqual(await raw({ action: 'signin', idToken: forged }), refused);
+  assert.deepEqual(await raw({ action: 'pull', since: 0, session: 'made-up' }), { ok: false, error: 'unauthorized' });
+  assert.deepEqual(await raw({ action: 'pull', since: 0 }), { ok: false, error: 'unauthorized' });
+
+  const unset = start({ GOOGLE_CLIENT_ID: '' });
+  assert.equal((await unset.raw({ action: 'signin', idToken: await idToken(ANNA) })).error, 'signin_unconfigured');
+});
+
+test('someone new gets a circle of their own and sees nobody else\'s plans', async () => {
+  const { api, signIn } = start();
+  await api({ action: 'push', rows: { Spots: [row('home-spot', 1, { name: 'Ours' })] } });
+
+  const anna = await signIn(ANNA);
+  assert.equal(anna.answer.account.name, 'Anna Novak');
+  assert.deepEqual(anna.answer.circles.map((c) => c.name), ["Anna's places"]);
+  assert.deepEqual(anna.answer.circles[0].members, [{ userId: anna.userId, name: 'Anna Novak', me: true }]);
+
+  const first = await anna({ action: 'pull', since: 0 });
+  assert.equal(first.changes.Spots, undefined, 'the home circle is not hers to see');
+  assert.deepEqual(first.changes.Users.map((u) => u.name), ['Anna Novak']);
+  assert.deepEqual(first.circles.map((c) => c.id), [anna.circleId]);
+
+  const pushed = await anna({
+    action: 'push',
+    rows: { Spots: [row('a1', 5, { name: 'Hers', circleId: anna.circleId }), row('a2', 5, { name: 'Nowhere' }), row('a3', 5, { circleId: 'home' })] },
+  });
+  assert.equal(pushed.accepted, 1);
+  assert.deepEqual(pushed.errors, [
+    { table: 'Spots', id: 'a2', error: 'no_circle' },
+    { table: 'Spots', id: 'a3', error: 'forbidden' },
+  ]);
+  const [hers] = (await anna({ action: 'pull', since: 0 })).changes.Spots;
+  assert.equal(hers.name, 'Hers');
+  assert.equal(hers.circleId, anna.circleId);
+
+  // Nor can she touch a row of the home circle by its id, or be seen from the shared password.
+  const poke = await anna({ action: 'push', rows: { Spots: [row('home-spot', 99, { name: 'Mine now', circleId: anna.circleId })] } });
+  assert.deepEqual(poke.errors, [{ table: 'Spots', id: 'home-spot', error: 'forbidden' }]);
+  const shared = await api({ action: 'pull', since: 0 });
+  assert.deepEqual(shared.changes.Spots.map((s) => s.name), ['Ours']);
+  const back = await api({ action: 'push', rows: { Spots: [row('a1', 99, { name: 'Taken' })] } });
+  assert.deepEqual(back.errors, [{ table: 'Spots', id: 'a1', error: 'forbidden' }]);
+});
+
+test('an owner signs in to everything saved before, as the person they already were', async () => {
+  const { api, signIn } = start();
+  await api({ action: 'push', rows: { Users: [row('old-pat', 1, { name: 'Pat' })], Spots: [row('s1', 1, { name: 'Ours', createdBy: 'old-pat' })] } });
+  const pat = await signIn(PAT, { userRowId: 'old-pat' });
+  assert.equal(pat.userId, 'old-pat');
+  assert.deepEqual(pat.answer.circles.map((c) => c.id), ['home']);
+  const pulled = await pat({ action: 'pull', since: 0 });
+  assert.equal(pulled.changes.Spots[0].circleId, 'home');
+  assert.deepEqual(pulled.changes.Users.map((u) => u.name), ['Pat']);
+
+  // Signing in again, on another phone, is the same person; and the person cannot be claimed twice.
+  assert.equal((await signIn(PAT)).userId, 'old-pat');
+  const wife = await signIn({ email: 'wife@example.com', name: 'Wife' }, { userRowId: 'old-pat' });
+  assert.notEqual(wife.userId, 'old-pat');
+  assert.deepEqual(wife.answer.circles[0].members.map((m) => m.name), ['Pat vd Merwe', 'Wife']);
+  // Someone who is not an owner cannot name an earlier person at all.
+  assert.notEqual((await signIn(ANNA, { userRowId: 'old-pat' })).userId, 'old-pat');
+});
+
+test('an invitation brings the whole circle, old rows and names included', async () => {
+  const { signIn, page } = start();
+  const anna = await signIn(ANNA);
+  await anna({ action: 'push', rows: { Spots: [row('a1', 5, { name: 'Bled Castle', circleId: anna.circleId })] } });
+  await anna({ action: 'renameCircle', circleId: anna.circleId, name: 'Slovenia <crew>' });
+
+  const ben = await signIn(BEN);
+  const before = await ben({ action: 'pull', since: 0 });
+  assert.equal(before.changes.Spots, undefined);
+  // Ben's phone is up to date as of now; what follows must reach it although the rows are older.
+  const since = Date.now();
+
+  const invite = await anna({ action: 'invite', circleId: anna.circleId });
+  assert.match(invite.code, /^[A-Z2-9]{8}$/);
+  assert.equal(invite.link, `https://worker.test/join/${invite.code}`);
+  const landing = await page(`/join/${invite.code}`);
+  assert.equal(landing.status, 200);
+  assert.ok(landing.html.includes('Slovenia &#60;crew&#62;'), 'the circle name is escaped');
+  assert.ok(landing.html.includes(`holidayplanner://join/${invite.code}`));
+  assert.equal((await page('/join/NOSUCHCODE')).status, 404);
+
+  assert.equal((await ben({ action: 'join', code: 'WRONGCODE' })).error, 'bad_invite');
+  const joined = await ben({ action: 'join', code: invite.code.toLowerCase() });
+  assert.equal(joined.circleId, anna.circleId);
+  assert.deepEqual(joined.circles.map((c) => c.name), ["Ben's places", 'Slovenia <crew>']);
+
+  const after = await ben({ action: 'pull', since });
+  assert.deepEqual(after.changes.Spots.map((s) => s.name), ['Bled Castle']);
+  assert.ok(after.changes.Users.some((u) => u.name === 'Anna Novak'));
+
+  // Anna's phone learns Ben's name on its next ordinary sync, and both can now write there.
+  const annaNext = await anna({ action: 'pull', since });
+  assert.ok(annaNext.changes.Users.some((u) => u.id === ben.userId));
+  assert.deepEqual(annaNext.circles[0].members.map((m) => m.name), ['Anna Novak', 'Ben <b>Bold</b>']);
+  const edit = await ben({ action: 'push', rows: { Spots: [{ id: 'a1', updatedAt: '9', updatedBy: ben.userId, status: 'VISITED' }] } });
+  assert.equal(edit.accepted, 1);
+  assert.equal((await anna({ action: 'pull', since: 0 })).changes.Spots[0].status, 'VISITED');
+});
+
+test('a row moves between two circles of the same person, and only then', async () => {
+  const { signIn } = start();
+  const anna = await signIn(ANNA);
+  const made = await anna({ action: 'createCircle', name: 'Family' });
+  assert.deepEqual(made.circles.map((c) => c.name), ["Anna's places", 'Family']);
+  await anna({ action: 'push', rows: { Spots: [row('a1', 5, { name: 'Lake', circleId: anna.circleId })] } });
+  const moved = await anna({ action: 'push', rows: { Spots: [{ id: 'a1', updatedAt: '6', circleId: made.circleId }] } });
+  assert.equal(moved.accepted, 1);
+  const [spot] = (await anna({ action: 'pull', since: 0 })).changes.Spots;
+  assert.equal(spot.circleId, made.circleId);
+  assert.equal(spot.name, 'Lake');
+
+  const ben = await signIn(BEN);
+  const steal = await ben({ action: 'push', rows: { Spots: [{ id: 'a1', updatedAt: '7', circleId: ben.circleId }] } });
+  assert.deepEqual(steal.errors, [{ table: 'Spots', id: 'a1', error: 'forbidden' }]);
+});
+
+test('people change only their own name', async () => {
+  const { signIn } = start();
+  const anna = await signIn(ANNA);
+  const ben = await signIn(BEN);
+  const later = String(Date.now() + 1000);
+  const own = await anna({ action: 'push', rows: { Users: [{ id: anna.userId, updatedAt: later, name: 'Anna N.' }] } });
+  assert.equal(own.accepted, 1);
+  const other = await anna({ action: 'push', rows: { Users: [{ id: ben.userId, updatedAt: later, name: 'Fool' }] } });
+  assert.deepEqual(other.errors, [{ table: 'Users', id: ben.userId, error: 'forbidden' }]);
+});
+
+test('leaving a circle takes its rows out of reach, but not the last circle', async () => {
+  const { signIn } = start();
+  const anna = await signIn(ANNA);
+  const ben = await signIn(BEN);
+  const invite = await anna({ action: 'invite', circleId: anna.circleId });
+  await ben({ action: 'join', code: invite.code });
+  await anna({ action: 'push', rows: { Spots: [row('a1', 5, { name: 'Lake', circleId: anna.circleId })] } });
+
+  assert.equal((await ben({ action: 'leaveCircle', circleId: 'not-his' })).error, 'forbidden');
+  const left = await ben({ action: 'leaveCircle', circleId: anna.circleId });
+  assert.deepEqual(left.circles.map((c) => c.name), ["Ben's places"]);
+  const pulled = await ben({ action: 'pull', since: 0 });
+  assert.equal(pulled.changes.Spots, undefined);
+  assert.deepEqual(pulled.circles.map((c) => c.id), [ben.circleId]);
+  assert.equal((await ben({ action: 'leaveCircle', circleId: ben.circleId })).error, 'last_circle');
+});
+
+test('signing out ends the session of that phone only', async () => {
+  const { signIn } = start();
+  const phone = await signIn(ANNA);
+  const tablet = await signIn(ANNA);
+  assert.equal((await phone({ action: 'signout' })).ok, true);
+  assert.equal((await phone({ action: 'pull', since: 0 })).error, 'unauthorized');
+  assert.equal((await tablet({ action: 'pull', since: 0 })).ok, true);
+});
+
+test('circle calls need a signed-in person, and the connector keeps to the home circle', async () => {
+  const { api, signIn, tool } = start();
+  assert.equal((await api({ action: 'circles' })).error, 'sign_in_needed');
+  const anna = await signIn(ANNA);
+  const italy = row('c1', 5, { name: 'Italy', isoCode: 'IT', sortKey: 'V', priority: 'NORMAL', circleId: anna.circleId });
+  await anna({ action: 'push', rows: { Countries: [italy] } });
+  assert.equal(await tool('list_places', {}), 'Nothing saved yet.');
+  assert.equal((await anna({ action: 'inbox', rows: [{ spot: 'Bled Castle' }] })).error, 'forbidden');
 });

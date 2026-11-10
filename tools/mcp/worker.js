@@ -15,6 +15,8 @@
  *   PHOTO_TOKEN    another long random string, which the app sends to store and delete photos,
  *                  and to fetch app updates
  *   RELEASE_TOKEN  a third one, known only to the PC that publishes new versions of the app
+ *   GOOGLE_CLIENT_ID  the Web client ID people sign in to with Google (not a secret; a plain variable is fine)
+ *   OWNER_EMAILS   Google addresses, comma-separated, that get the home circle (everything saved before sign-in)
  *   GOOGLE_KEY     a Google Maps key for server use (Places API (New) and Geocoding API), for
  *                  opening hours and for locating places added through the connector
  *
@@ -314,6 +316,7 @@ export default {
     if (url.pathname === '/photos' || url.pathname.startsWith('/photos/')) return photos(request, env, url);
     if (url.pathname.startsWith('/app/')) return releases(request, env, url);
     if (url.pathname === '/api') return api(request, env, url);
+    if (url.pathname.startsWith('/join/')) return joinPage(request, env, url);
     if (!env.ACCESS_TOKEN || url.pathname !== `/${env.ACCESS_TOKEN}/mcp`) {
       return new Response('Not found', { status: 404 });
     }
@@ -1307,12 +1310,28 @@ const SCHEMA_SQL = [
      updated_at INTEGER NOT NULL, synced_at INTEGER NOT NULL, data TEXT NOT NULL,
      PRIMARY KEY (tbl, id))`,
   'CREATE INDEX IF NOT EXISTS rows_synced ON rows (synced_at)',
+  'CREATE INDEX IF NOT EXISTS rows_circle ON rows (circle_id)',
   `CREATE TABLE IF NOT EXISTS usage (
      day TEXT NOT NULL, device TEXT NOT NULL, version TEXT NOT NULL, kind TEXT NOT NULL,
      user TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL,
      PRIMARY KEY (day, device, version, kind))`,
   'CREATE TABLE IF NOT EXISTS hours_cache (place_id TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, hours TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, value INTEGER NOT NULL)',
+  // People who signed in with Google. `user_row_id` is their row in the Users table, which is the
+  // id every row they make carries as createdBy.
+  `CREATE TABLE IF NOT EXISTS accounts (
+     id TEXT PRIMARY KEY, google_sub TEXT NOT NULL UNIQUE, email TEXT NOT NULL, name TEXT NOT NULL,
+     user_row_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  // A signed-in phone. Only a hash of its token is kept, so the table alone signs nobody in.
+  `CREATE TABLE IF NOT EXISTS sessions (
+     token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, device TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`,
+  'CREATE TABLE IF NOT EXISTS circles (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)',
+  `CREATE TABLE IF NOT EXISTS members (
+     circle_id TEXT NOT NULL, account_id TEXT NOT NULL, joined_at INTEGER NOT NULL,
+     PRIMARY KEY (circle_id, account_id))`,
+  'CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, circle_id TEXT NOT NULL, created_by TEXT NOT NULL, expires_at INTEGER NOT NULL)',
+  // Everything saved before circles existed lives in this one.
+  "INSERT OR IGNORE INTO circles (id, name, created_by, created_at) VALUES ('home', 'Home', '', 0)",
 ];
 
 const readyDatabases = new WeakSet();
@@ -1324,7 +1343,38 @@ async function ensureSchema(db) {
   readyDatabases.add(db);
 }
 
-/** POST /api: what the phones (and the import tools) call, with the shared password in the body. */
+/**
+ * Who is calling. The shared password (older builds of the app, the import tools, the connector)
+ * sees the home circle and nothing else; a signed-in person sees the circles they belong to.
+ */
+const SHARED = Object.freeze({ accountId: '', userRowId: '', name: '' });
+
+/** The circles a caller may read and write, with when they joined each. */
+async function membership(db, caller) {
+  if (!caller.accountId) return new Map([[HOME_CIRCLE, 0]]);
+  const found = await db.prepare('SELECT circle_id, joined_at FROM members WHERE account_id = ?1').bind(caller.accountId).all();
+  return new Map(found.results.map((m) => [m.circle_id, m.joined_at]));
+}
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Null for a call that carries neither the shared password nor a live session. */
+async function identify(env, body) {
+  const secret = (env.SHEETS_SECRET || '').trim();
+  if (secret && body.secret === secret) return SHARED;
+  const token = text(body.session);
+  if (!token) return null;
+  const account = await env.DB
+    .prepare('SELECT a.id, a.name, a.user_row_id FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ?1')
+    .bind(await sha256Hex(token))
+    .first();
+  return account ? { accountId: account.id, userRowId: account.user_row_id, name: account.name } : null;
+}
+
+/** POST /api: what the phones (and the import tools) call. */
 async function api(request, env, url) {
   if (request.method !== 'POST') return jsonResponse({ ok: true, service: 'holiday-planner' });
   let body;
@@ -1333,28 +1383,34 @@ async function api(request, env, url) {
   } catch (err) {
     return jsonResponse({ ok: false, error: 'bad_json' });
   }
-  const secret = (env.SHEETS_SECRET || '').trim();
-  if (!secret || !body || body.secret !== secret) return jsonResponse({ ok: false, error: 'unauthorized' });
+  if (!body || typeof body !== 'object') return jsonResponse({ ok: false, error: 'bad_json' });
+  if (!env.DB) return jsonResponse({ ok: false, error: 'no_database' });
   try {
-    return jsonResponse(await dispatch(env, body, url.origin));
+    await ensureSchema(env.DB);
+    // Signing in is the one call that cannot already be signed in.
+    if (body.action === 'signin') return jsonResponse(await signIn(env, body));
+    const caller = await identify(env, body);
+    if (!caller) return jsonResponse({ ok: false, error: 'unauthorized' });
+    return jsonResponse(await dispatch(env, body, url.origin, caller));
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
   }
 }
 
 /** One backend call, already allowed. Every answer carries `ok`, as the sheet's did. */
-async function dispatch(env, body, origin) {
+async function dispatch(env, body, origin, caller) {
   if (!env.DB) return { ok: false, error: 'no_database' };
   await ensureSchema(env.DB);
   switch (body.action) {
     case 'ping':
       return { ok: true, serverTime: Date.now() };
     case 'pull':
-      return pull(env.DB, body);
+      return pull(env.DB, body, caller);
     case 'push':
-      return push(env.DB, body);
+      return push(env.DB, body, caller);
     case 'inbox':
-      return inbox(env, body);
+      // Filing by name has no circle to file into yet, so it stays with the connector and the tools.
+      return caller.accountId ? { ok: false, error: 'forbidden' } : inbox(env, body);
     case 'hours':
       return hours(env, body);
     case 'usage':
@@ -1364,39 +1420,99 @@ async function dispatch(env, body, origin) {
     case 'deleteImage':
       // Only pictures from the Drive days come this way, and Drive is no longer ours to tidy.
       return { ok: true, serverTime: Date.now(), trashed: false };
+    case 'circles':
+    case 'createCircle':
+    case 'renameCircle':
+    case 'leaveCircle':
+    case 'invite':
+    case 'join':
+    case 'signout':
+      return caller.accountId ? circleCall(env, body, origin, caller) : { ok: false, error: 'sign_in_needed' };
     default:
       return { ok: false, error: 'unknown_action' };
   }
 }
 
 /** The connector's tools call the backend in-process, with the same bodies the phones send. */
-const backend = (env, body) => dispatch(env, body, '');
+const backend = (env, body) => dispatch(env, body, '', SHARED);
 
-/** Every row stamped at or after `since`. Duplicates are harmless; missed rows are not. */
-async function pull(db, body) {
+/**
+ * Every row the caller may see that was stamped at or after `since`, each with the circle it is
+ * in. A circle joined since then comes whole, however old its rows are. People (the Users table)
+ * are those of the caller's circles: the ones saved there, and whoever is a member.
+ * Duplicates are harmless; missed rows are not.
+ */
+async function pull(db, body, caller) {
   const now = Date.now();
   const since = Number(body.since) || 0;
   const wanted = Array.isArray(body.tables) ? body.tables.filter((t) => TABLES.includes(t)) : TABLES;
+  const joined = await membership(db, caller);
+  const circles = [...joined.keys()];
+  const fresh = circles.filter((id) => joined.get(id) >= since && joined.get(id) > 0);
+  let people = [];
+  if (caller.accountId) {
+    const found = await db
+      .prepare(
+        `SELECT DISTINCT a.user_row_id AS id FROM accounts a JOIN members m ON m.account_id = a.id
+         WHERE m.circle_id IN (SELECT value FROM json_each(?1))`,
+      )
+      .bind(JSON.stringify(circles))
+      .all();
+    people = [caller.userRowId, ...found.results.map((r) => r.id)];
+  }
   const found = await db
-    .prepare('SELECT tbl, synced_at, data FROM rows WHERE synced_at >= ?1 AND tbl IN (SELECT value FROM json_each(?2))')
-    .bind(since, JSON.stringify(wanted))
+    .prepare(
+      `SELECT tbl, synced_at, circle_id, data FROM rows
+       WHERE tbl IN (SELECT value FROM json_each(?2)) AND (
+         (tbl != 'Users' AND circle_id IN (SELECT value FROM json_each(?3))
+           AND (synced_at >= ?1 OR circle_id IN (SELECT value FROM json_each(?4))))
+         OR (tbl = 'Users' AND (synced_at >= ?1 OR ?5 = 1)
+           AND (circle_id IN (SELECT value FROM json_each(?3)) OR id IN (SELECT value FROM json_each(?6)))))`,
+    )
+    .bind(since, JSON.stringify(wanted), JSON.stringify(circles), JSON.stringify(fresh), fresh.length ? 1 : 0, JSON.stringify(people))
     .all();
   const changes = {};
   for (const r of found.results) {
-    (changes[r.tbl] ||= []).push({ ...JSON.parse(r.data), syncedAt: String(r.synced_at) });
+    (changes[r.tbl] ||= []).push({ ...JSON.parse(r.data), circleId: r.circle_id, syncedAt: String(r.synced_at) });
   }
-  return { ok: true, serverTime: now - PULL_OVERLAP_MS, changes };
+  const answer = { ok: true, serverTime: now - PULL_OVERLAP_MS, changes };
+  // The phone drops what belongs to a circle that is no longer in this list.
+  if (caller.accountId) answer.circles = await circlesOf(db, caller.accountId);
+  return answer;
 }
 
 const cell = (value) => (value === null || value === undefined ? '' : String(value));
+
+/** Columns the backend works out itself, so they are never stored inside a row. */
+const DERIVED = ['', 'syncedAt', 'circleId'];
+
+/**
+ * The circle a pushed row ends up in, or the reason it may not be written. `before` is the row as
+ * stored, if there is one. A signed-in person writes only into circles they belong to, may move a
+ * row between two of them by naming the other in `circleId`, and may change no person but
+ * themselves. The shared password writes only into the home circle.
+ */
+function circleFor(table, id, row, before, caller, circles) {
+  if (!caller.accountId) {
+    return before && before.circle !== HOME_CIRCLE ? { error: 'forbidden' } : { circle: HOME_CIRCLE };
+  }
+  if (table === 'Users') {
+    return id === caller.userRowId ? { circle: before ? before.circle : '' } : { error: 'forbidden' };
+  }
+  if (before && !circles.has(before.circle)) return { error: 'forbidden' };
+  const circle = text(row.circleId) || (before ? before.circle : '');
+  if (!circle) return { error: 'no_circle' };
+  return circles.has(circle) ? { circle } : { error: 'forbidden' };
+}
 
 /**
  * Upserts rows with last-write-wins on updatedAt. A row may carry only some columns (the connector
  * sends just what it changed); the rest keep what they had.
  */
-async function push(db, body) {
+async function push(db, body, caller) {
   const now = Date.now();
   const rowsByTable = body.rows || {};
+  const circles = await membership(db, caller);
   let accepted = 0;
   const skipped = [];
   const errors = [];
@@ -1422,41 +1538,295 @@ async function push(db, body) {
     if (valid.length === 0) continue;
 
     const stored = await db
-      .prepare('SELECT id, updated_at, data FROM rows WHERE tbl = ?1 AND id IN (SELECT value FROM json_each(?2))')
+      .prepare('SELECT id, updated_at, circle_id, data FROM rows WHERE tbl = ?1 AND id IN (SELECT value FROM json_each(?2))')
       .bind(name, JSON.stringify(valid.map((v) => v.id)))
       .all();
-    const current = new Map(stored.results.map((r) => [r.id, { updatedAt: r.updated_at, data: JSON.parse(r.data) }]));
+    const current = new Map(
+      stored.results.map((r) => [r.id, { updatedAt: r.updated_at, circle: r.circle_id, data: JSON.parse(r.data) }]),
+    );
 
     const writes = new Map();
     for (const v of valid) {
       const before = writes.get(v.id) || current.get(v.id);
+      const home = circleFor(name, v.id, v.row, before, caller, circles);
+      if (home.error) {
+        errors.push({ table: name, id: v.id, error: home.error });
+        continue;
+      }
       if (before && before.updatedAt >= v.updatedAt) {
         skipped.push(v.id);
         continue;
       }
       const data = { ...(before ? before.data : {}) };
       for (const [key, value] of Object.entries(v.row)) {
-        if (key !== '' && key !== 'syncedAt') data[key] = cell(value);
+        if (!DERIVED.includes(key)) data[key] = cell(value);
       }
-      writes.set(v.id, { updatedAt: v.updatedAt, data });
+      writes.set(v.id, { updatedAt: v.updatedAt, circle: home.circle, data });
       accepted++;
     }
 
-    const payload = [...writes].map(([id, w]) => ({ id, updatedAt: w.updatedAt, data: JSON.stringify(w.data) }));
+    const payload = [...writes].map(([id, w]) => ({ id, updatedAt: w.updatedAt, circle: w.circle, data: JSON.stringify(w.data) }));
     for (let at = 0; at < payload.length; at += WRITE_CHUNK) {
       await db
         .prepare(
           `INSERT INTO rows (tbl, id, circle_id, updated_at, synced_at, data)
-           SELECT ?1, json_extract(value, '$.id'), ?2, json_extract(value, '$.updatedAt'), ?3, json_extract(value, '$.data')
-           FROM json_each(?4) WHERE 1
+           SELECT ?1, json_extract(value, '$.id'), json_extract(value, '$.circle'), json_extract(value, '$.updatedAt'), ?2,
+             json_extract(value, '$.data')
+           FROM json_each(?3) WHERE 1
            ON CONFLICT (tbl, id) DO UPDATE SET
-             updated_at = excluded.updated_at, synced_at = excluded.synced_at, data = excluded.data`,
+             circle_id = excluded.circle_id, updated_at = excluded.updated_at, synced_at = excluded.synced_at,
+             data = excluded.data`,
         )
-        .bind(name, HOME_CIRCLE, now, JSON.stringify(payload.slice(at, at + WRITE_CHUNK)))
+        .bind(name, now, JSON.stringify(payload.slice(at, at + WRITE_CHUNK)))
         .run();
     }
   }
   return { ok: true, serverTime: now, accepted, skipped, errors };
+}
+
+// ---------------------------------------------------------------------------------------------
+// People and circles: who someone is (Google says), and which shared spaces they are in
+// ---------------------------------------------------------------------------------------------
+
+const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
+const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
+const CERTS_KEPT_MS = 60 * 60 * 1000;
+const INVITE_LASTS_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Letters and digits that cannot be mistaken for one another when read out or typed. */
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+let googleKeys = { fetchedAt: 0, keys: [] };
+
+const fromBase64Url = (value) => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+/**
+ * What Google vouches for in an ID token: who it is (`sub`), their email and name. Throws when the
+ * token is not Google's, not for this app, or out of date.
+ */
+async function verifyGoogleToken(env, token) {
+  const audience = (env.GOOGLE_CLIENT_ID || '').trim();
+  if (!audience) throw new Error('signin_unconfigured');
+  const [head, payload, signature] = token.split('.');
+  if (!head || !payload || !signature) throw new Error('bad_token');
+  let header;
+  let claims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(fromBase64Url(head)));
+    claims = JSON.parse(new TextDecoder().decode(fromBase64Url(payload)));
+  } catch (err) {
+    throw new Error('bad_token');
+  }
+  const now = Date.now();
+  let jwk = googleKeys.keys.find((k) => k.kid === header.kid);
+  if (!jwk || now - googleKeys.fetchedAt > CERTS_KEPT_MS) {
+    // Google changes its keys every few days, so a key not seen before means: ask again.
+    googleKeys = { fetchedAt: now, keys: ((await (await fetch(GOOGLE_CERTS)).json()).keys) || [] };
+    jwk = googleKeys.keys.find((k) => k.kid === header.kid);
+  }
+  if (!jwk || header.alg !== 'RS256') throw new Error('bad_token');
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const signed = await crypto.subtle.verify(
+    'RSASSA-PKCS1-v1_5', key, fromBase64Url(signature), new TextEncoder().encode(`${head}.${payload}`),
+  );
+  const good = signed && claims.aud === audience && GOOGLE_ISSUERS.includes(claims.iss) &&
+    Number(claims.exp) * 1000 > now && claims.sub && claims.email && claims.email_verified !== false;
+  if (!good) throw new Error('bad_token');
+  return claims;
+}
+
+const randomCode = (length, letters) =>
+  [...crypto.getRandomValues(new Uint8Array(length))].map((b) => letters[b % letters.length]).join('');
+
+/** The first name, for naming someone's own circle. */
+const firstName = (name) => text(name).split(/\s+/)[0] || 'My';
+
+/** The circles someone is in, each with the people in it, oldest first. */
+async function circlesOf(db, accountId) {
+  const found = await db
+    .prepare(
+      `SELECT c.id, c.name, a.name AS member, a.user_row_id AS user_id, a.id AS account_id
+       FROM members mine
+       JOIN circles c ON c.id = mine.circle_id
+       JOIN members m ON m.circle_id = c.id
+       JOIN accounts a ON a.id = m.account_id
+       WHERE mine.account_id = ?1
+       ORDER BY mine.joined_at, c.id, m.joined_at`,
+    )
+    .bind(accountId)
+    .all();
+  const circles = new Map();
+  for (const r of found.results) {
+    const circle = circles.get(r.id) || { id: r.id, name: r.name, members: [] };
+    circle.members.push({ userId: r.user_id, name: r.member, me: r.account_id === accountId });
+    circles.set(r.id, circle);
+  }
+  return [...circles.values()];
+}
+
+/** Puts someone in a circle, and stamps their own row so the others' phones fetch their name. */
+async function addMember(db, circleId, account, now) {
+  await db
+    .prepare('INSERT OR IGNORE INTO members (circle_id, account_id, joined_at) VALUES (?1, ?2, ?3)')
+    .bind(circleId, account.id, now)
+    .run();
+  await db.prepare("UPDATE rows SET synced_at = ?1 WHERE tbl = 'Users' AND id = ?2").bind(now, account.user_row_id).run();
+}
+
+async function newCircle(db, name, account, now) {
+  const id = crypto.randomUUID();
+  await db.prepare('INSERT INTO circles (id, name, created_by, created_at) VALUES (?1, ?2, ?3, ?4)').bind(id, name, account.id, now).run();
+  await addMember(db, id, account, now);
+  return id;
+}
+
+/** The people whose plans were here before sign-in existed: they get the home circle. */
+const isOwner = (env, email) =>
+  text(env.OWNER_EMAILS).toLowerCase().split(/[\s,]+/).filter(Boolean).includes(text(email).toLowerCase());
+
+/**
+ * API entry: trades a Google ID token for a session on this phone. Someone new gets an account, a
+ * row in Users carrying their name, and a circle: the home circle for an owner, otherwise one of
+ * their own. An owner's phone may name the person it was using before (`userRowId`), so what they
+ * added earlier stays theirs.
+ */
+async function signIn(env, body) {
+  const db = env.DB;
+  let claims;
+  try {
+    claims = await verifyGoogleToken(env, text(body.idToken));
+  } catch (err) {
+    return { ok: false, error: err.message === 'signin_unconfigured' ? 'signin_unconfigured' : 'bad_token' };
+  }
+  const now = Date.now();
+  let account = await db.prepare('SELECT id, email, name, user_row_id FROM accounts WHERE google_sub = ?1').bind(claims.sub).first();
+  if (!account) {
+    const name = text(claims.name) || text(claims.email).split('@')[0];
+    const owner = isOwner(env, claims.email);
+    let userRowId = '';
+    const earlier = text(body.userRowId);
+    if (owner && earlier) {
+      const row = await db.prepare("SELECT id FROM rows WHERE tbl = 'Users' AND id = ?1 AND circle_id = ?2").bind(earlier, HOME_CIRCLE).first();
+      const taken = await db.prepare('SELECT id FROM accounts WHERE user_row_id = ?1').bind(earlier).first();
+      if (row && !taken) userRowId = earlier;
+    }
+    if (!userRowId) {
+      userRowId = crypto.randomUUID();
+      const stamp = String(now);
+      const person = { id: userRowId, createdAt: stamp, createdBy: userRowId, updatedAt: stamp, updatedBy: userRowId, deleted: 'false', name };
+      await db
+        .prepare("INSERT INTO rows (tbl, id, circle_id, updated_at, synced_at, data) VALUES ('Users', ?1, '', ?2, ?2, ?3)")
+        .bind(userRowId, now, JSON.stringify(person))
+        .run();
+    }
+    account = { id: crypto.randomUUID(), email: text(claims.email), name, user_row_id: userRowId };
+    await db
+      .prepare('INSERT INTO accounts (id, google_sub, email, name, user_row_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+      .bind(account.id, claims.sub, account.email, name, userRowId, now)
+      .run();
+    if (owner) await addMember(db, HOME_CIRCLE, account, now);
+    else await newCircle(db, `${firstName(name)}'s places`, account, now);
+  }
+  const session = randomCode(48, 'abcdefghijklmnopqrstuvwxyz0123456789');
+  await db
+    .prepare('INSERT INTO sessions (token_hash, account_id, device, created_at) VALUES (?1, ?2, ?3, ?4)')
+    .bind(await sha256Hex(session), account.id, text(body.device).slice(0, 64), now)
+    .run();
+  return {
+    ok: true, serverTime: now, session,
+    account: { id: account.id, name: account.name, email: account.email, userId: account.user_row_id },
+    circles: await circlesOf(db, account.id),
+  };
+}
+
+/** API entries for a signed-in person: their circles, making and leaving them, and invitations. */
+async function circleCall(env, body, origin, caller) {
+  const db = env.DB;
+  const now = Date.now();
+  const account = { id: caller.accountId, user_row_id: caller.userRowId };
+  const circles = await membership(db, caller);
+  const circleId = text(body.circleId);
+  const name = text(body.name).slice(0, 60);
+  const done = async (extra = {}) => ({ ok: true, serverTime: now, circles: await circlesOf(db, caller.accountId), ...extra });
+
+  switch (body.action) {
+    case 'circles':
+      return done();
+    case 'createCircle':
+      if (!name) return { ok: false, error: 'no_name' };
+      return done({ circleId: await newCircle(db, name, account, now) });
+    case 'renameCircle':
+      if (!circles.has(circleId)) return { ok: false, error: 'forbidden' };
+      if (!name) return { ok: false, error: 'no_name' };
+      await db.prepare('UPDATE circles SET name = ?1 WHERE id = ?2').bind(name, circleId).run();
+      return done();
+    case 'leaveCircle':
+      if (!circles.has(circleId)) return { ok: false, error: 'forbidden' };
+      // Someone's only circle is where their own plans live; leaving it would strand them.
+      if (circles.size === 1) return { ok: false, error: 'last_circle' };
+      await db.prepare('DELETE FROM members WHERE circle_id = ?1 AND account_id = ?2').bind(circleId, caller.accountId).run();
+      return done();
+    case 'invite': {
+      if (!circles.has(circleId)) return { ok: false, error: 'forbidden' };
+      const code = randomCode(8, CODE_LETTERS);
+      await db
+        .prepare('INSERT INTO invites (code, circle_id, created_by, expires_at) VALUES (?1, ?2, ?3, ?4)')
+        .bind(code, circleId, caller.accountId, now + INVITE_LASTS_MS)
+        .run();
+      return { ok: true, serverTime: now, code, link: `${origin}/join/${code}`, expiresAt: now + INVITE_LASTS_MS };
+    }
+    case 'join': {
+      const invite = await liveInvite(db, body.code, now);
+      if (!invite) return { ok: false, error: 'bad_invite' };
+      await addMember(db, invite.circle_id, account, now);
+      return done({ circleId: invite.circle_id });
+    }
+    case 'signout':
+      await db.prepare('DELETE FROM sessions WHERE token_hash = ?1').bind(await sha256Hex(text(body.session))).run();
+      return { ok: true, serverTime: now };
+    default:
+      return { ok: false, error: 'unknown_action' };
+  }
+}
+
+/** An invitation that exists and has not run out, with its circle's name; null otherwise. */
+async function liveInvite(db, code, now) {
+  const wanted = text(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!wanted) return null;
+  return db
+    .prepare('SELECT i.circle_id, c.name FROM invites i JOIN circles c ON c.id = i.circle_id WHERE i.code = ?1 AND i.expires_at > ?2')
+    .bind(wanted, now)
+    .first();
+}
+
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * GET /join/<code>: where an invitation link lands when the app did not open by itself. It says
+ * which circle the invitation is for and offers to open the app, and gives the code to type in.
+ */
+async function joinPage(request, env, url) {
+  if (!env.DB) return new Response('Not found', { status: 404 });
+  await ensureSchema(env.DB);
+  const code = decodeURIComponent(url.pathname.slice('/join/'.length)).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const invite = await liveInvite(env.DB, code, Date.now());
+  const page = (title, bodyHtml, status) => new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<title>${escapeHtml(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;` +
+    `line-height:1.5;color:#1c2b2a}a.open{display:inline-block;background:#0f766e;color:#fff;padding:.75rem 1.25rem;border-radius:.5rem;` +
+    `text-decoration:none}code{font-size:1.4rem;letter-spacing:.15em}</style></head><body>${bodyHtml}</body></html>`,
+    { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
+  );
+  if (!invite) {
+    return page('Holiday Planner', '<h1>This invitation has run out</h1><p>Ask for a new link; they last a week.</p>', 404);
+  }
+  return page(
+    `Join ${invite.name}`,
+    `<h1>You are invited to ${escapeHtml(invite.name)}</h1>` +
+    `<p><a class="open" href="holidayplanner://join/${code}">Open in Holiday Planner</a></p>` +
+    `<p>If nothing happens, open the app, choose <b>Join a circle</b> and type this code:</p><p><code>${code}</code></p>`,
+    200,
+  );
 }
 
 /** A picture sent as text inside JSON, for a phone built without the photo address. Kept in R2. */
@@ -1534,7 +1904,7 @@ async function usageReport(args, env) {
     .bind(`${month}-%`)
     .all();
   const charged = await env.DB.prepare('SELECT value FROM counters WHERE key = ?1').bind(`hours:${month}`).first('value');
-  const people = await pull(env.DB, { since: 0, tables: ['Users'] });
+  const people = await pull(env.DB, { since: 0, tables: ['Users'] }, SHARED);
   const nameOf = (id) => ((people.changes.Users || []).find((u) => u.id === id) || {}).name || (id ? 'someone' : 'nobody signed in');
 
   const tally = (keyOf) => {
@@ -1651,7 +2021,7 @@ async function inbox(env, body) {
       priority: text(r.priority), notes: text(r.notes), link: text(r.link),
     }))
     .filter((e) => e.spot || e.city || e.country);
-  const loaded = await pull(env.DB, { since: 0, tables: INBOX_TABLES });
+  const loaded = await pull(env.DB, { since: 0, tables: INBOX_TABLES }, SHARED);
   const book = { env, author: text(body.by) || 'import', tables: {}, changed: {}, located: 0 };
   for (const t of INBOX_TABLES) book.tables[t] = (loaded.changes[t] || []).filter((r) => r.deleted !== 'true');
 
@@ -1673,7 +2043,7 @@ async function inbox(env, body) {
   const rows = {};
   for (const t of Object.keys(book.changed)) rows[t] = [...book.changed[t].values()];
   if (Object.keys(rows).length) {
-    const pushed = await push(env.DB, { rows });
+    const pushed = await push(env.DB, { rows }, SHARED);
     if (pushed.errors.length) return { ok: false, error: `could not save: ${JSON.stringify(pushed.errors)}` };
   }
   const now = Date.now();
