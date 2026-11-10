@@ -3,9 +3,11 @@
 //
 //   node tools/import/migrate-to-worker.mjs https://holiday-planner.<you>.workers.dev
 //
-// It reads the sheet's address and the shared password from local.properties (SHEETS_URL must
-// still be the Apps Script /exec address at this point). Nothing in the sheet is changed, and
-// running it twice does no harm: a row the Worker already has, as new or newer, is skipped.
+// It reads the sheet's address and the shared password from local.properties: SHEETS_URL while
+// that is still the Apps Script /exec address, SHEETS_URL_OLD once the app has moved. Nothing in
+// the sheet is changed, and running it again does no harm: a row the Worker already has, as new
+// or newer, is skipped. So run it once more after every phone has moved, to bring across
+// anything a phone still wrote to the sheet in between.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -20,11 +22,12 @@ const props = Object.fromEntries(
 );
 
 const worker = (process.argv[2] || '').replace(/\/+$/, '');
-const sheet = props.SHEETS_URL || '';
+// Once the app has moved, SHEETS_URL is the Worker and the sheet's address is kept as SHEETS_URL_OLD.
+const sheet = [props.SHEETS_URL, props.SHEETS_URL_OLD].find((u) => (u || '').includes('script.google.com')) || '';
 const secret = props.SHEETS_SECRET || '';
 if (!/^https:\/\//.test(worker)) fail('Give the Worker address, e.g. https://holiday-planner.you.workers.dev');
 if (!sheet.includes('script.google.com')) {
-  fail(`SHEETS_URL in local.properties is not the sheet's Apps Script address (${sheet || 'empty'}).`);
+  fail('local.properties has no Apps Script address in SHEETS_URL or SHEETS_URL_OLD.');
 }
 if (!secret) fail('SHEETS_SECRET is missing from local.properties.');
 
@@ -36,6 +39,20 @@ function fail(message) {
 /** Apps Script answers a POST with a redirect that only works with the cookies it set. */
 async function askSheet(body) {
   for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const answer = await askSheetOnce(body);
+      if (answer) return answer;
+    } catch (err) {
+      console.error(`  the sheet did not answer (${err.cause?.message || err.message}); trying again`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+  }
+  fail('The sheet did not give a readable answer in three tries.');
+}
+
+/** One try. Null when what came back was not an answer to this call. */
+async function askSheetOnce(body) {
+  {
     let response = await fetch(sheet, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -63,9 +80,8 @@ async function askSheet(body) {
     } catch (err) {
       // A sign-in page instead of JSON: the one-shot address was spent. Ask again.
     }
-    await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    return null;
   }
-  fail('The sheet did not give a readable answer in three tries.');
 }
 
 async function askWorker(body) {
