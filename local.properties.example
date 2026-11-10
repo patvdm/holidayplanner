@@ -14,6 +14,11 @@ SHEETS_URL=
 # SHEETS_SECRET.
 SHEETS_SECRET=
 
+# --- Sign-in with Google (tools/mcp/README.md, "Signing in and circles") ----------------------
+# The Web application client ID from Google Cloud, Google Auth Platform, Clients. Not a secret;
+# the Worker needs the same value as GOOGLE_CLIENT_ID.
+GOOGLE_CLIENT_ID=
+
 # --- Recommended: Google Maps key, for the map and place search (guide step 4) ------------------
 MAPS_API_KEY=
 
