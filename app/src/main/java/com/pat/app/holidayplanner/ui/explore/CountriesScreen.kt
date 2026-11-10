@@ -38,6 +38,7 @@ import com.pat.app.holidayplanner.R
 import com.pat.app.holidayplanner.data.local.CountryRow
 import com.pat.app.holidayplanner.domain.CountryCatalog
 import com.pat.app.holidayplanner.domain.Priority
+import com.pat.app.holidayplanner.ui.circles.TabTitle
 import com.pat.app.holidayplanner.ui.components.ConfirmDeleteDialog
 import com.pat.app.holidayplanner.ui.components.FlagFallback
 import com.pat.app.holidayplanner.ui.components.Thumbnail
@@ -68,7 +69,7 @@ fun CountriesScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.tab_explore)) },
+                title = { TabTitle(stringResource(R.string.tab_explore)) },
                 actions = {
                     SyncStatusIcon()
                     IconButton(onClick = onSearch) {

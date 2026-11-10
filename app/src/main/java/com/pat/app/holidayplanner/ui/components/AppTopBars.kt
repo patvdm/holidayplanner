@@ -13,17 +13,16 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.pat.app.holidayplanner.R
-import com.pat.app.holidayplanner.ui.circles.CircleSwitcher
+import com.pat.app.holidayplanner.ui.circles.TabTitle
 
-/** Top bar of the three tab roots: title plus Search and Settings actions. */
+/** Top bar of the tab roots: title with the circle under it, plus Search and Settings actions. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabTopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) {
     TopAppBar(
-        title = { Text(title) },
+        title = { TabTitle(title) },
         actions = {
             SyncStatusIcon()
-            CircleSwitcher()
             IconButton(onClick = onSearch) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.action_search))
             }

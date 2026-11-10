@@ -33,6 +33,7 @@ import com.pat.app.holidayplanner.domain.SortScope
 import com.pat.app.holidayplanner.domain.SpotMark
 import com.pat.app.holidayplanner.domain.SpotStatus
 import com.pat.app.holidayplanner.domain.SpotType
+import com.pat.app.holidayplanner.ui.circles.TabTitle
 import com.pat.app.holidayplanner.ui.components.PriorityStar
 import com.pat.app.holidayplanner.ui.components.PlaceSearchSheet
 import com.pat.app.holidayplanner.ui.components.PullableEmptyState
@@ -75,7 +76,7 @@ fun SpotsScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.tab_spots)) },
+                title = { TabTitle(stringResource(R.string.tab_spots)) },
                 actions = {
                     SyncStatusIcon()
                     SortMenu(SortScope.ALL_SPOTS, state.sortMode, viewModel::setSortMode)
