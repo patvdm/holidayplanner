@@ -481,3 +481,14 @@ test('the home and privacy pages are there for anyone, and nothing else is', asy
   const unnamed = await start().page('/privacy');
   assert.ok(unnamed.html.includes('the person who invited you'));
 });
+
+test('Android is told that invitation links belong to the app', async () => {
+  const play = Array.from({ length: 32 }, () => 'AB').join(':');
+  const { page } = start({ APP_FINGERPRINTS: `${play.toLowerCase()}, not-a-fingerprint` });
+  const answer = await page('/.well-known/assetlinks.json');
+  assert.equal(answer.status, 200);
+  const [link] = JSON.parse(answer.html);
+  assert.equal(link.target.package_name, 'com.pat.app.holidayplanner');
+  assert.equal(link.target.sha256_cert_fingerprints.length, 3);
+  assert.equal(link.target.sha256_cert_fingerprints[2], play);
+});

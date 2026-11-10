@@ -40,5 +40,8 @@ class LocalWriter(
         return if (inherited == null) stamp else stamp.copy(circleId = inherited)
     }
 
+    /** The one circle the lists are narrowed to, or blank while they show every circle. */
+    suspend fun shownCircle(): String = session.viewCircleId.first()
+
     fun requestSync() = scheduler.syncAfterLocalWrite()
 }

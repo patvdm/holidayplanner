@@ -13,6 +13,9 @@ import com.pat.app.holidayplanner.data.remote.MeteredPlacesSearch
 import com.pat.app.holidayplanner.data.remote.UsageCounter
 import com.pat.app.holidayplanner.data.repo.UsageReporter
 import com.pat.app.holidayplanner.data.repo.AccountRepository
+import com.pat.app.holidayplanner.data.repo.CircleRepository
+import com.pat.app.holidayplanner.data.share.ShareTargets
+import com.pat.app.holidayplanner.ui.circles.CirclesViewModel
 import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.image.PhotoQueue
 import com.pat.app.holidayplanner.data.update.AppUpdater
@@ -132,6 +135,8 @@ val appModule = module {
     single { LocalWriter(get(), get(), get(), get(), get()) }
     single { UserRepository(get(), get(), get(), get()) }
     single { AccountRepository(get(), get(), get(), get(), get()) }
+    single { CircleRepository(get(), get(), get()) }
+    single { ShareTargets(androidContext()) }
     single { CountryRepository(get(), get(), get(), get()) }
     single { CityRepository(get(), get(), get(), get()) }
     single { CityLift(get(), get(), get()) }
@@ -152,6 +157,7 @@ val appModule = module {
     viewModelOf(::SessionViewModel)
     viewModelOf(::OnboardingViewModel)
     viewModelOf(::SettingsViewModel)
+    viewModelOf(::CirclesViewModel)
     viewModelOf(::CountriesViewModel)
     viewModelOf(::ShareViewModel)
     viewModelOf(::TripsViewModel)

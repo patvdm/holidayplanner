@@ -43,9 +43,16 @@ class CountryRepository(
         return id
     }
 
-    /** The country with this ISO code, if it has been added already. */
-    suspend fun findByIsoCode(isoCode: String): CountryEntity? =
-        dao.findByIsoCode(isoCode.trim().uppercase())
+    /**
+     * The country with this ISO code, if it has been added already. While the lists are narrowed to
+     * one circle, only that circle's will do, so a new place never lands somewhere out of sight;
+     * with every circle showing, the one new things go into is preferred.
+     */
+    suspend fun findByIsoCode(isoCode: String): CountryEntity? {
+        val shown = writer.shownCircle()
+        val circle = shown.ifEmpty { writer.stamp().circleId }
+        return dao.findByIsoCode(isoCode.trim().uppercase(), circle, onlyThatCircle = shown.isNotEmpty())
+    }
 
     suspend fun rename(id: String, name: String) = edit(id) { it.copy(name = name.trim()) }
 

@@ -59,6 +59,9 @@ android {
         buildConfigField("String", "PHOTOS_URL", javaString(secret("PHOTOS_URL")))
         buildConfigField("String", "PHOTOS_TOKEN", javaString(secret("PHOTOS_TOKEN")))
         manifestPlaceholders["MAPS_API_KEY"] = secret("MAPS_API_KEY")
+        // Invitation links are addresses on the backend, which the app offers to open itself.
+        manifestPlaceholders["BACKEND_HOST"] =
+            runCatching { project.uri(secret("SHEETS_URL")).host }.getOrNull() ?: "backend.invalid"
     }
 
     // Release signing is configured only when a keystore is named in local.properties. Without one

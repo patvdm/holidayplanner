@@ -21,6 +21,8 @@
  *                  opening hours and for locating places added through the connector
  *
  * Optional plain variables:
+ *   APP_FINGERPRINTS     extra SHA-256 signing fingerprints of the app, comma-separated, such as the one
+ *                        Google Play signs with; the release and debug keys are known already
  *   CONTACT_EMAIL        the address shown on the home and privacy pages for questions and deletion requests
  *   HOURS_MONTHLY_LIMIT  opening-hours lookups allowed per month (default 950; Google gives 1,000 free)
  *
@@ -318,6 +320,7 @@ export default {
     if (url.pathname.startsWith('/app/')) return releases(request, env, url);
     if (url.pathname === '/api') return api(request, env, url);
     if (url.pathname.startsWith('/join/')) return joinPage(request, env, url);
+    if (url.pathname === '/.well-known/assetlinks.json') return assetLinks(env);
     if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/privacy')) return sitePage(env, url);
     if (!env.ACCESS_TOKEN || url.pathname !== `/${env.ACCESS_TOKEN}/mcp`) {
       return new Response('Not found', { status: 404 });
@@ -1799,6 +1802,26 @@ async function liveInvite(db, code, now) {
     .prepare('SELECT i.circle_id, c.name FROM invites i JOIN circles c ON c.id = i.circle_id WHERE i.code = ?1 AND i.expires_at > ?2')
     .bind(wanted, now)
     .first();
+}
+
+const APP_PACKAGE = 'com.pat.app.holidayplanner';
+
+/** SHA-256 fingerprints of the keys the app is signed with: release, then debug. */
+const APP_FINGERPRINTS = [
+  'DB:5F:CB:4B:3B:02:09:95:47:36:AB:AD:65:63:F9:A1:36:D9:B5:05:59:00:21:1E:BA:70:E9:73:19:C0:BC:E3',
+  '7C:F6:B7:80:E4:5A:69:14:B8:C9:4E:C9:24:58:CF:04:C5:F4:BA:41:E8:CA:EC:7D:FD:5C:DE:9E:96:24:80:8C',
+];
+
+/**
+ * GET /.well-known/assetlinks.json: tells Android that links to this address belong to the app, so
+ * an invitation link opens the app itself instead of a browser.
+ */
+function assetLinks(env) {
+  const extra = text(env.APP_FINGERPRINTS).toUpperCase().split(/[\s,]+/).filter((f) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f));
+  return jsonResponse([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: APP_PACKAGE, sha256_cert_fingerprints: [...APP_FINGERPRINTS, ...extra] },
+  }]);
 }
 
 /** The look shared by the few pages a person may land on in a browser. */

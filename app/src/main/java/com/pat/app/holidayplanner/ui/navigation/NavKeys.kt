@@ -76,3 +76,6 @@ data object SearchKey : FullScreenKey
 
 @Serializable
 data object SettingsKey : FullScreenKey
+
+@Serializable
+data object CirclesKey : FullScreenKey

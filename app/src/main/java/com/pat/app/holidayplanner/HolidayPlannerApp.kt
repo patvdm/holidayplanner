@@ -16,7 +16,10 @@ import com.pat.app.holidayplanner.di.appModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import com.pat.app.holidayplanner.data.prefs.SessionStore
+import com.pat.app.holidayplanner.data.share.ShareTargets
 import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
@@ -30,6 +33,8 @@ class HolidayPlannerApp : Application(), SingletonImageLoader.Factory {
     private val pictureBackfill: PictureBackfill by inject()
     private val attachments: AttachmentRepository by inject()
     private val updateScheduler: UpdateScheduler by inject()
+    private val session: SessionStore by inject()
+    private val shareTargets: ShareTargets by inject()
 
     /** Outlives every screen, for the repair and the picture search below. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -55,6 +60,8 @@ class HolidayPlannerApp : Application(), SingletonImageLoader.Factory {
         }
         // A photo whose upload was interrupted (the phone restarted, say) gets queued again.
         appScope.launch { attachments.resumeUploads() }
+        // The share sheet's entries follow the circles, whenever the backend says they changed.
+        appScope.launch { session.circles.distinctUntilChanged().collect { shareTargets.publish(it) } }
     }
 
     /** The image loader every picture goes through, fetching with a name Wikimedia will serve. */

@@ -138,6 +138,17 @@ class SheetsApi(
         }
     }
 
+    /**
+     * One of the calls about circles (see CircleRepository). Each answers with the person's circles
+     * as they are afterwards, which are kept, and with a few plain values such as a new circle's id
+     * or an invitation's link, which are handed back.
+     */
+    suspend fun circleCall(action: String, fields: Map<String, String> = emptyMap()): Result<Map<String, String>> =
+        call(action) { fields.forEach { (key, value) -> put(key, value) } }.map { body ->
+            (body["circles"] as? JsonArray)?.let { session.setCircles(it.toString()) }
+            body.filterValues { it is JsonPrimitive }.mapValues { (_, value) -> value.text() }
+        }
+
     /** Ends this phone's session at the backend. Best effort: the phone forgets it either way. */
     suspend fun signOut(): Result<Unit> = call("signout").map { }
 

@@ -26,6 +26,7 @@ import com.pat.app.holidayplanner.ui.map.MapScope
 import com.pat.app.holidayplanner.ui.map.MapScreen
 import com.pat.app.holidayplanner.ui.routes.RoutesScreen
 import com.pat.app.holidayplanner.ui.search.SearchScreen
+import com.pat.app.holidayplanner.ui.circles.CirclesScreen
 import com.pat.app.holidayplanner.ui.settings.SettingsScreen
 import com.pat.app.holidayplanner.ui.spots.SpotsScreen
 import com.pat.app.holidayplanner.ui.trips.RouteBuilderScreen
@@ -181,7 +182,8 @@ fun AppNavigation() {
                 entry<SearchKey> {
                     SearchScreen(onBack = nav::back, onOpen = nav::openSearchHit)
                 }
-                entry<SettingsKey> { SettingsScreen(onBack = nav::back) }
+                entry<SettingsKey> { SettingsScreen(onBack = nav::back, onCircles = { nav.push(CirclesKey) }) }
+                entry<CirclesKey> { CirclesScreen(onBack = nav::back) }
             },
         )
     }

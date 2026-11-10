@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pat.app.holidayplanner.data.local.CountryEntity
 import com.pat.app.holidayplanner.data.local.TripRow
+import com.pat.app.holidayplanner.data.repo.CircleRepository
 import com.pat.app.holidayplanner.data.repo.CountryRepository
 import com.pat.app.holidayplanner.data.repo.TripRepository
 import com.pat.app.holidayplanner.domain.AppClock
@@ -13,7 +14,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -30,13 +31,15 @@ class TripsViewModel(
     private val repository: TripRepository,
     countryRepository: CountryRepository,
     private val clock: AppClock,
+    circles: CircleRepository,
 ) : ViewModel() {
 
     /** A trip is to a country you have spots in, so these are the only choices. */
     val countryOptions = countryRepository.observeCountries()
 
     val uiState: StateFlow<TripsUiState> = repository.observeTripRows()
-        .map { rows ->
+        .combine(circles.shown) { everyCircle, shown ->
+            val rows = everyCircle.filter { shown.isEmpty() || it.trip.meta.circleId == shown }
             val byId = rows.associateBy { it.trip.meta.id }
             val split = rows.map { it.trip }.splitAround(today())
             TripsUiState(

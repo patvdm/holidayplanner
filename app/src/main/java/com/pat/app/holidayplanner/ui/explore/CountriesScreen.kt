@@ -103,6 +103,7 @@ fun CountriesScreen(
                     ) { row, handle ->
                         CountryRowItem(
                             row = row,
+                            circleName = state.circleNames[row.country.meta.circleId],
                             handle = handle,
                             onClick = { onOpenCountry(row.country.meta.id) },
                             onPriority = { viewModel.setPriority(row.country.meta.id, it) },
@@ -145,6 +146,7 @@ fun CountriesScreen(
 @Composable
 private fun CountryRowItem(
     row: CountryRow,
+    circleName: String?,
     handle: (@Composable () -> Unit)?,
     onClick: () -> Unit,
     onPriority: (Priority) -> Unit,
@@ -166,12 +168,13 @@ private fun CountryRowItem(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(row.country.name, style = MaterialTheme.typography.titleMedium)
+                val counts = stringResource(
+                    R.string.countries_counts,
+                    pluralStringResource(R.plurals.count_cities, row.cityCount, row.cityCount),
+                    pluralStringResource(R.plurals.count_spots, row.spotCount, row.spotCount),
+                )
                 Text(
-                    text = stringResource(
-                        R.string.countries_counts,
-                        pluralStringResource(R.plurals.count_cities, row.cityCount, row.cityCount),
-                        pluralStringResource(R.plurals.count_spots, row.spotCount, row.spotCount),
-                    ),
+                    text = circleName?.let { stringResource(R.string.countries_counts, counts, it) } ?: counts,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

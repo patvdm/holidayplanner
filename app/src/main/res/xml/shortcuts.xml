@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets each circle appear in Android's share sheet as its own entry (see data/share/ShareTargets). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.pat.app.holidayplanner.ui.share.ShareActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="com.pat.app.holidayplanner.category.SHARE_TO_CIRCLE" />
+    </share-target>
+    <share-target android:targetClass="com.pat.app.holidayplanner.ui.share.ShareActivity">
+        <data android:mimeType="image/*" />
+        <category android:name="com.pat.app.holidayplanner.category.SHARE_TO_CIRCLE" />
+    </share-target>
+</shortcuts>

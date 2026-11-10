@@ -51,6 +51,15 @@ class SessionStore(context: Context) {
         prefs[KEY_ACTIVE_CIRCLE]?.takeIf { it in mine } ?: mine.firstOrNull().orEmpty()
     }
 
+    /** The one circle the lists are narrowed to, while the person is still in it; blank shows them all. */
+    val viewCircleId: Flow<String> = store.data.map { prefs ->
+        val mine = Circles.parse(prefs[KEY_CIRCLES]).map(Circle::id)
+        prefs[KEY_VIEW_CIRCLE]?.takeIf { it in mine }.orEmpty()
+    }
+
+    /** The code of an invitation link that opened the app and has not been acted on yet. */
+    val pendingJoin: Flow<String> = store.data.map { it[KEY_PENDING_JOIN].orEmpty() }
+
     suspend fun signedIn(token: String, account: SignedInAccount, circlesJson: String) {
         store.edit { prefs ->
             prefs[KEY_TOKEN] = token
@@ -69,6 +78,23 @@ class SessionStore(context: Context) {
         store.edit { it[KEY_ACTIVE_CIRCLE] = circleId }
     }
 
+    /** Narrows the lists to one circle, which is then also where new things go. */
+    suspend fun show(circleId: String) {
+        store.edit { prefs ->
+            prefs[KEY_ACTIVE_CIRCLE] = circleId
+            prefs[KEY_VIEW_CIRCLE] = circleId
+        }
+    }
+
+    /** Shows every circle together. Where new things go stays as it was. */
+    suspend fun showAll() {
+        store.edit { it.remove(KEY_VIEW_CIRCLE) }
+    }
+
+    suspend fun setPendingJoin(code: String) {
+        store.edit { it[KEY_PENDING_JOIN] = code }
+    }
+
     suspend fun clear() {
         store.edit { it.clear() }
     }
@@ -79,5 +105,7 @@ class SessionStore(context: Context) {
         val KEY_EMAIL = stringPreferencesKey("email")
         val KEY_CIRCLES = stringPreferencesKey("circles")
         val KEY_ACTIVE_CIRCLE = stringPreferencesKey("active_circle")
+        val KEY_VIEW_CIRCLE = stringPreferencesKey("view_circle")
+        val KEY_PENDING_JOIN = stringPreferencesKey("pending_join")
     }
 }

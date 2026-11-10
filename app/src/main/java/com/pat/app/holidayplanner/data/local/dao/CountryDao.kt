@@ -49,9 +49,20 @@ interface CountryDao : SyncDao<CountryEntity> {
     @Query("SELECT sortKey FROM countries WHERE deleted = 0 ORDER BY sortKey DESC, id DESC LIMIT 1")
     suspend fun lastSortKey(): String?
 
-    /** Countries are identified by their ISO code, so a picked city lands in the one that exists. */
-    @Query("SELECT * FROM countries WHERE isoCode = :isoCode AND deleted = 0 LIMIT 1")
-    suspend fun findByIsoCode(isoCode: String): CountryEntity?
+    /**
+     * Countries are identified by their ISO code, so a picked city lands in the one that exists.
+     * With several circles a country may exist in more than one: the one in [circleId] is preferred,
+     * and with [onlyThatCircle] no other will do.
+     */
+    @Query(
+        """
+        SELECT * FROM countries
+        WHERE isoCode = :isoCode AND deleted = 0 AND (:onlyThatCircle = 0 OR circleId = :circleId)
+        ORDER BY (circleId = :circleId) DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun findByIsoCode(isoCode: String, circleId: String, onlyThatCircle: Boolean): CountryEntity?
 
     @Query("SELECT COUNT(*) FROM cities WHERE countryId = :countryId AND deleted = 0")
     suspend fun countCities(countryId: String): Int

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pat.app.holidayplanner.data.local.SpotListRow
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
+import com.pat.app.holidayplanner.data.repo.CircleRepository
 import com.pat.app.holidayplanner.data.repo.SpotRepository
 import com.pat.app.holidayplanner.domain.Priority
 import com.pat.app.holidayplanner.domain.SortMode
@@ -63,6 +64,7 @@ data class SpotsUiState(
 class SpotsViewModel(
     private val repository: SpotRepository,
     private val prefs: AppPreferences,
+    circles: CircleRepository,
 ) : ViewModel() {
 
     private val filters = MutableStateFlow(SpotListFilters())
@@ -71,7 +73,9 @@ class SpotsViewModel(
         repository.observeAllRows(),
         filters,
         prefs.sortMode(SortScope.ALL_SPOTS),
-    ) { rows, active, mode ->
+        circles.shown,
+    ) { everyCircle, active, mode, shown ->
+        val rows = everyCircle.filter { shown.isEmpty() || it.spot.meta.circleId == shown }
         SpotsUiState(
             rows = rows.filter(active::matches).sorted(mode),
             countries = rows

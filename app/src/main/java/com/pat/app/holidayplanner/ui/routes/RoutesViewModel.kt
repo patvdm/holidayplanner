@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pat.app.holidayplanner.data.local.CityOption
 import com.pat.app.holidayplanner.data.local.RouteRow
+import com.pat.app.holidayplanner.data.repo.CircleRepository
 import com.pat.app.holidayplanner.data.repo.CityRepository
 import com.pat.app.holidayplanner.data.repo.RouteRepository
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,13 +28,15 @@ data class RoutesUiState(
 class RoutesViewModel(
     private val routes: RouteRepository,
     cityRepository: CityRepository,
+    circles: CircleRepository,
 ) : ViewModel() {
 
     val uiState: StateFlow<RoutesUiState> = combine(
         routes.observeRoutes(),
         cityRepository.observeOptions(),
-    ) { rows, cities ->
-        RoutesUiState(rows = rows, cities = cities)
+        circles.shown,
+    ) { rows, cities, shown ->
+        RoutesUiState(rows = rows.filter { shown.isEmpty() || it.route.meta.circleId == shown }, cities = cities)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), RoutesUiState())
 
     /** A new, empty route through [city], named after it until somebody has a better idea. */

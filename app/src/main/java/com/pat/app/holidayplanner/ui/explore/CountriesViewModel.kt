@@ -3,6 +3,7 @@ package com.pat.app.holidayplanner.ui.explore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pat.app.holidayplanner.data.local.CountryRow
+import com.pat.app.holidayplanner.data.repo.CircleRepository
 import com.pat.app.holidayplanner.data.repo.CountryRepository
 import com.pat.app.holidayplanner.data.repo.DeleteImpact
 import com.pat.app.holidayplanner.domain.Priority
@@ -21,6 +22,11 @@ data class PendingDelete(val id: String, val name: String, val impact: DeleteImp
 data class CountriesUiState(
     val rows: List<CountryRow> = emptyList(),
     val pendingDelete: PendingDelete? = null,
+    /**
+     * Circle names by id, filled only while every circle shows together: the same country can then
+     * be listed once per circle, and the name says which is which.
+     */
+    val circleNames: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -29,6 +35,7 @@ data class CountriesUiState(
  */
 class CountriesViewModel(
     private val repository: CountryRepository,
+    circles: CircleRepository,
 ) : ViewModel() {
 
     private val pendingDelete = MutableStateFlow<PendingDelete?>(null)
@@ -36,9 +43,12 @@ class CountriesViewModel(
     val uiState: StateFlow<CountriesUiState> = combine(
         repository.observeRows(),
         pendingDelete,
-    ) { rows, pending ->
+        circles.shown,
+        circles.circles,
+    ) { rows, pending, shown, all ->
         CountriesUiState(
-            rows = rows.sortedWith(
+            circleNames = if (shown.isEmpty() && all.size > 1) all.associate { it.id to it.name } else emptyMap(),
+            rows = rows.filter { shown.isEmpty() || it.country.meta.circleId == shown }.sortedWith(
                 compareBy<CountryRow> { it.country.priority.ordinal }
                     .thenBy { it.country.sortKey }
                     .thenBy { it.country.meta.id },

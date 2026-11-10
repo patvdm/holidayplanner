@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pat.app.holidayplanner.BuildConfig
 import com.pat.app.holidayplanner.R
+import com.pat.app.holidayplanner.data.prefs.signInEnabled
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
 import com.pat.app.holidayplanner.data.sync.SyncStatus
 import com.pat.app.holidayplanner.domain.ThemeMode
@@ -46,7 +47,7 @@ import org.koin.compose.viewmodel.koinViewModel
 private val timestampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onCircles: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -66,6 +67,13 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 Text(stringResource(R.string.settings_switch_user))
             }
             HorizontalDivider()
+
+            if (signInEnabled) {
+                SectionTitle(stringResource(R.string.circles_title))
+                Text(stringResource(R.string.settings_circles_about), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onCircles) { Text(stringResource(R.string.settings_circles_manage)) }
+                HorizontalDivider()
+            }
 
             SectionTitle(stringResource(R.string.settings_section_sync))
             SyncSection(state.sync, viewModel::syncNow)

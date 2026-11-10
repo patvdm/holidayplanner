@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pat.app.holidayplanner.ui.navigation.AppNavigation
+import com.pat.app.holidayplanner.ui.circles.PendingJoin
 import com.pat.app.holidayplanner.ui.onboarding.OnboardingScreen
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -20,7 +21,10 @@ fun AppRoot(viewModel: SessionViewModel = koinViewModel()) {
     when (session) {
         SessionState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         SessionState.SignedOut -> OnboardingScreen()
-        is SessionState.SignedIn -> AppNavigation()
+        is SessionState.SignedIn -> {
+            AppNavigation()
+            PendingJoin()
+        }
     }
     UpdatePrompt()
 }

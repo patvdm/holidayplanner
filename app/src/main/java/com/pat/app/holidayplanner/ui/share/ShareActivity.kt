@@ -7,6 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
+import com.pat.app.holidayplanner.data.prefs.SessionStore
+import com.pat.app.holidayplanner.data.share.ShareTargets
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import com.pat.app.holidayplanner.ui.theme.HolidayPlannerTheme
 
 /**
@@ -18,8 +23,13 @@ import com.pat.app.holidayplanner.ui.theme.HolidayPlannerTheme
  */
 class ShareActivity : ComponentActivity() {
 
+    private val session: SessionStore by inject()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Shared to a circle's own entry in the share sheet: that circle is where it goes.
+        ShareTargets.circleOf(intent)?.let { circleId -> lifecycleScope.launch { session.setActiveCircle(circleId) } }
 
         val send = intent?.takeIf { it.action == Intent.ACTION_SEND }
         val sharedText = send?.getStringExtra(Intent.EXTRA_TEXT)

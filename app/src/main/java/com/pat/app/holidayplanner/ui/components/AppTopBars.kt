@@ -13,6 +13,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.pat.app.holidayplanner.R
+import com.pat.app.holidayplanner.ui.circles.CircleSwitcher
 
 /** Top bar of the three tab roots: title plus Search and Settings actions. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -22,6 +23,7 @@ fun TabTopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) {
         title = { Text(title) },
         actions = {
             SyncStatusIcon()
+            CircleSwitcher()
             IconButton(onClick = onSearch) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.action_search))
             }
