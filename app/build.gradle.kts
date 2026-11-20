@@ -57,7 +57,12 @@ android {
         buildConfigField("String", "MAPS_API_KEY", javaString(secret("MAPS_API_KEY")))
         // The Cloudflare Worker that stores photos (tools/mcp). Blank falls back to Drive via Apps Script.
         buildConfigField("String", "PHOTOS_URL", javaString(secret("PHOTOS_URL")))
-        buildConfigField("String", "PHOTOS_TOKEN", javaString(secret("PHOTOS_TOKEN")))
+        // Like the password, a build with sign-in has no use for the shared photo token.
+        buildConfigField(
+            "String",
+            "PHOTOS_TOKEN",
+            javaString(if (googleClientId.isBlank()) secret("PHOTOS_TOKEN") else ""),
+        )
         manifestPlaceholders["MAPS_API_KEY"] = secret("MAPS_API_KEY")
         // Invitation links are addresses on the backend, which the app offers to open itself.
         manifestPlaceholders["BACKEND_HOST"] =
@@ -99,6 +104,12 @@ android {
         // statements out of the way of plain unit tests.
         unitTests.isReturnDefaultValues = true
     }
+}
+
+// Room writes each schema version to app/schemas, which is committed: migrations are worked out,
+// and tested, against the versions phones may still have.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 detekt {
