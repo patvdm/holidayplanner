@@ -12,8 +12,9 @@
  * Secrets (set in the Worker's settings, never in this file):
  *   SHEETS_SECRET  the password the app sends with every /api call, same as local.properties
  *   ACCESS_TOKEN   a long random string; the connector URL is https://<worker>/<ACCESS_TOKEN>/mcp
- *   PHOTO_TOKEN    another long random string, which the app sends to store and delete photos,
- *                  and to fetch app updates
+ *   PHOTO_TOKEN    another long random string, which builds from before sign-in send to store and
+ *                  delete photos and to fetch app updates; signed-in phones use their session
+ *                  instead, so it can be deleted once every phone runs a build with sign-in
  *   RELEASE_TOKEN  a third one, known only to the PC that publishes new versions of the app
  *   GOOGLE_CLIENT_ID  the Web client ID people sign in to with Google (not a secret; a plain variable is fine)
  *   OWNER_EMAILS   Google addresses, comma-separated, that get the home circle (everything saved before sign-in)
@@ -355,16 +356,20 @@ export default {
  * The app's photo store, far quicker than Drive through Apps Script: no cold start, no redirect,
  * and the picture travels as plain bytes rather than as text inside JSON.
  *
- *   PUT    /photos        (Bearer PHOTO_TOKEN) body is the image; answers {url, fileId}
+ *   PUT    /photos        (signed in) body is the image; answers {url, fileId}
  *   GET    /photos/<key>  public, so both phones can show it without signing in
- *   DELETE /photos/<key>  (Bearer PHOTO_TOKEN)
+ *   DELETE /photos/<key>  (signed in)
  *
- * Keys are random UUIDs, which is what keeps the public GET from being a listing of everything.
+ * "Signed in" is `Authorization: Session <token>`, the session a phone got at sign-in, or the
+ * older `Bearer PHOTO_TOKEN` that builds from before sign-in carry. Keys are random UUIDs, which is
+ * what keeps the public GET from being a listing of everything.
  */
 async function photos(request, env, url) {
   if (!env.PHOTOS) return new Response('No PHOTOS bucket bound', { status: 500 });
   const key = decodeURIComponent(url.pathname.slice('/photos/'.length));
-  const authorised = env.PHOTO_TOKEN && request.headers.get('Authorization') === `Bearer ${env.PHOTO_TOKEN}`;
+  if (request.method !== 'GET' && request.method !== 'HEAD' && !(await signedInRequest(request, env))) {
+    return new Response('Unauthorized', { status: 401 });
+  }
 
   if (request.method === 'GET' || request.method === 'HEAD') {
     if (!key) return new Response('Not found', { status: 404 });
@@ -377,7 +382,6 @@ async function photos(request, env, url) {
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     return new Response(request.method === 'HEAD' ? null : object.body, { headers });
   }
-  if (!authorised) return new Response('Unauthorized', { status: 401 });
 
   if (request.method === 'PUT' && url.pathname === '/photos') {
     const type = request.headers.get('Content-Type') || 'image/jpeg';
@@ -402,22 +406,34 @@ async function photos(request, env, url) {
  *
  *   PUT /app/release   (Bearer RELEASE_TOKEN) body is the APK; headers X-Version-Code,
  *                      X-Version-Name and X-Sha256. Refused unless newer than what is there.
- *   GET /app/latest    (Bearer PHOTO_TOKEN) {versionCode, versionName, sha256, size, apk}
- *   GET /app/apk/<key> (Bearer PHOTO_TOKEN) the APK itself
+ *   GET /app/latest    (signed in) {versionCode, versionName, sha256, size, apk}
+ *   GET /app/apk/<key> (signed in) the APK itself
  *
- * Reading needs the token the app already carries, because an APK holds the app's own secrets and
- * must not be downloadable by anyone who finds the address.
+ * Reading needs a session (or the older PHOTO_TOKEN), so only people who already use the app can
+ * fetch it.
  */
 const LATEST_KEY = 'app/latest.json';
+
+/**
+ * Whether a photo or update request comes from the app: a live session (`Session <token>`), or the
+ * shared PHOTO_TOKEN of builds from before sign-in. Once no phone runs such a build any more,
+ * deleting PHOTO_TOKEN from the Worker's settings leaves sessions as the only way in.
+ */
+async function signedInRequest(request, env) {
+  const header = (request.headers.get('Authorization') || '').trim();
+  // Trimmed, because a secret pasted into the dashboard easily brings a space or line break along.
+  const photoToken = (env.PHOTO_TOKEN || '').trim();
+  if (photoToken !== '' && header === `Bearer ${photoToken}`) return true;
+  if (!header.startsWith('Session ') || !env.DB) return false;
+  return (await identify(env, { session: header.slice('Session '.length).trim() })) !== null;
+}
 
 async function releases(request, env, url) {
   if (!env.PHOTOS) return new Response('No PHOTOS bucket bound', { status: 500 });
   const bearer = (request.headers.get('Authorization') || '').trim();
-  // Trimmed, because a secret pasted into the dashboard easily brings a space or line break along.
-  const photoToken = (env.PHOTO_TOKEN || '').trim();
   const releaseToken = (env.RELEASE_TOKEN || '').trim();
-  const reader = photoToken !== '' && bearer === `Bearer ${photoToken}`;
   const publisher = releaseToken !== '' && bearer === `Bearer ${releaseToken}`;
+  const reader = !publisher && (await signedInRequest(request, env));
   const latest = async () => {
     const object = await env.PHOTOS.get(LATEST_KEY);
     return object ? JSON.parse(await object.text()) : null;

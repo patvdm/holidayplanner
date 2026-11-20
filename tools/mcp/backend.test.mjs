@@ -459,6 +459,51 @@ test('signing out ends the session of that phone only', async () => {
   assert.equal((await tablet({ action: 'pull', since: 0 })).ok, true);
 });
 
+/** R2, as far as photos and updates use it. */
+function fakeBucket() {
+  const objects = new Map();
+  const object = (bytes, meta = {}) => ({
+    size: bytes.byteLength, httpEtag: '"e"', body: bytes,
+    text: async () => new TextDecoder().decode(bytes),
+    writeHttpMetadata: (headers) => meta.contentType && headers.set('Content-Type', meta.contentType),
+  });
+  return {
+    objects,
+    put: async (key, bytes, options = {}) => objects.set(key, object(new Uint8Array(bytes), options.httpMetadata)),
+    get: async (key) => objects.get(key) ?? null,
+    delete: async (key) => objects.delete(key),
+  };
+}
+
+test('photos and updates take a session or the old photo token, and nothing else', async () => {
+  const bucket = fakeBucket();
+  const { signIn, sandbox, env } = start({ PHOTOS: bucket, PHOTO_TOKEN: 'photo-token' });
+  const anna = await signIn(ANNA);
+  const send = async (path, method, authorization, body) => {
+    const headers = { 'Content-Type': 'image/jpeg' };
+    if (authorization) headers.Authorization = authorization;
+    const response = await sandbox.__default.fetch(new Request(`https://worker.test${path}`, { method, headers, body }), env);
+    return { status: response.status, text: await response.text() };
+  };
+  const picture = new Uint8Array([1, 2, 3]);
+
+  assert.equal((await send('/photos', 'PUT', null, picture)).status, 401);
+  assert.equal((await send('/photos', 'PUT', 'Session not-a-session', picture)).status, 401);
+  const stored = JSON.parse((await send('/photos', 'PUT', `Session ${anna.answer.session}`, picture)).text);
+  assert.match(stored.fileId, /\.jpg$/);
+  assert.equal((await send('/photos', 'PUT', 'Bearer photo-token', picture)).status, 200);
+  assert.equal((await send(`/photos/${stored.fileId}`, 'GET', null)).status, 200);
+
+  await bucket.put('app/latest.json', new TextEncoder().encode('{"versionCode":5}'));
+  assert.equal((await send('/app/latest', 'GET', null)).status, 401);
+  assert.equal((await send('/app/latest', 'GET', `Session ${anna.answer.session}`)).status, 200);
+
+  // Once signed out, the session opens nothing.
+  await anna({ action: 'signout' });
+  assert.equal((await send(`/photos/${stored.fileId}`, 'DELETE', `Session ${anna.answer.session}`)).status, 401);
+  assert.equal((await send('/app/latest', 'GET', `Session ${anna.answer.session}`)).status, 401);
+});
+
 test('circle calls need a signed-in person, and the connector keeps to the home circle', async () => {
   const { api, signIn, tool } = start();
   assert.equal((await api({ action: 'circles' })).error, 'sign_in_needed');

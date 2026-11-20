@@ -2,6 +2,7 @@ package com.pat.app.holidayplanner.data.update
 
 import com.pat.app.holidayplanner.BuildConfig
 import com.pat.app.holidayplanner.data.remote.APP_USER_AGENT
+import com.pat.app.holidayplanner.data.remote.WorkerAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -30,13 +31,12 @@ data class Release(
 )
 
 /**
- * The app's update channel: the same Cloudflare Worker that stores photos (tools/mcp), reached
- * with the same token, since only someone who already has the app should be able to fetch it.
+ * The app's update channel: the same Cloudflare Worker that stores photos (tools/mcp), signed the
+ * same way, since only someone who already uses the app should be able to fetch it.
  */
-class UpdateServer {
+class UpdateServer(private val auth: WorkerAuth) {
 
     private val baseUrl = BuildConfig.PHOTOS_URL.trim().trimEnd('/')
-    private val token = BuildConfig.PHOTOS_TOKEN.trim()
 
     // Never pooled, for the same frozen-socket reason as the photo uploads.
     private val client = OkHttpClient.Builder()
@@ -44,7 +44,7 @@ class UpdateServer {
         .callTimeout(DOWNLOAD_TIMEOUT_MIN, TimeUnit.MINUTES)
         .build()
 
-    val isConfigured: Boolean get() = baseUrl.isNotEmpty() && token.isNotEmpty()
+    val isConfigured: Boolean get() = baseUrl.isNotEmpty() && auth.isConfigured
 
     /** The newest published version, or null when nothing has been published yet. */
     suspend fun latest(): Result<Release?> = call("$baseUrl/app/latest") { response ->
@@ -69,10 +69,11 @@ class UpdateServer {
         }
 
     private suspend fun <T> call(url: String, read: (Response) -> T): Result<T> = withContext(Dispatchers.IO) {
+        val authorization = auth.header() ?: return@withContext Result.failure(IOException("Not signed in"))
         try {
             val request = Request.Builder()
                 .url(url)
-                .header("Authorization", "Bearer $token")
+                .header("Authorization", authorization)
                 .header("User-Agent", APP_USER_AGENT)
                 .build()
             Result.success(client.newCall(request).execute().use(read))

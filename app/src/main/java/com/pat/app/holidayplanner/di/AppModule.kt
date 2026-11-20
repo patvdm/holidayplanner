@@ -24,6 +24,7 @@ import com.pat.app.holidayplanner.data.update.UpdateServer
 import com.pat.app.holidayplanner.data.image.PhotoScaler
 import com.pat.app.holidayplanner.data.remote.HttpLinkResolver
 import com.pat.app.holidayplanner.data.remote.CloudflarePhotos
+import com.pat.app.holidayplanner.data.remote.WorkerAuth
 import com.pat.app.holidayplanner.data.remote.ImageStore
 import com.pat.app.holidayplanner.data.remote.RoutedImageStore
 import com.pat.app.holidayplanner.data.remote.LinkResolver
@@ -120,12 +121,13 @@ val appModule = module {
     single<HoursBackend> { get<SheetsApi>() }
     single { UsageReporter(get(), get()) }
     single<UsageCounter> { get<UsageReporter>() }
-    single { CloudflarePhotos() }
+    single { WorkerAuth(get()) }
+    single { CloudflarePhotos(get()) }
     // Photos go to Cloudflare when it is set up, and to Drive through the sheet's script otherwise.
     single<ImageStore> { RoutedImageStore(get<CloudflarePhotos>(), get<SheetsApi>()) }
     single { PhotoScaler(androidContext()) }
     single { PhotoQueue(androidContext(), get()) }
-    single { UpdateServer() }
+    single { UpdateServer(get()) }
     single { AppUpdater(androidContext(), get()) }
     single { UpdateScheduler(androidContext()) }
     single { syncTables(get()) }
@@ -133,7 +135,7 @@ val appModule = module {
     single { SyncStatusRepository(get(), get(), get()) }
 
     single { LocalWriter(get(), get(), get(), get(), get()) }
-    single { UserRepository(get(), get(), get(), get()) }
+    single { UserRepository(get(), get(), get(), get(), get()) }
     single { AccountRepository(get(), get(), get(), get(), get()) }
     single { CircleRepository(get(), get(), get()) }
     single { ShareTargets(androidContext()) }
