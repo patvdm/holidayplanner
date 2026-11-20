@@ -26,6 +26,8 @@
  *                        Google Play signs with; the release and debug keys are known already
  *   CONTACT_EMAIL        the address shown on the home and privacy pages for questions and deletion requests
  *   HOURS_MONTHLY_LIMIT  opening-hours lookups allowed per month (default 950; Google gives 1,000 free)
+ *   TESTERS_URL          the Google Group of the Play closed test (https://groups.google.com/g/...); with it,
+ *                        an invitation page walks a newcomer through joining the test and installing
  *
  * Bindings (Settings, Bindings):
  *   DB             the D1 database everything is kept in. Its tables are created on first use.
@@ -1905,8 +1907,11 @@ function sitePage(env, url) {
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
- * GET /join/<code>: where an invitation link lands when the app did not open by itself. It says
- * which circle the invitation is for and offers to open the app, and gives the code to type in.
+ * GET /join/<code>: where an invitation link lands when the app did not open by itself, which
+ * mostly means it is not installed. With TESTERS_URL set (the Google Group of the Play test), it
+ * walks a newcomer through the three taps closed testing needs, and the Play link carries the
+ * code, so the app joins the circle after its first sign-in without the link being tapped again.
+ * Someone who has the app gets a button to open it, and the code to type in if that fails.
  */
 async function joinPage(request, env, url) {
   if (!env.DB) return new Response('Not found', { status: 404 });
@@ -1917,17 +1922,38 @@ async function joinPage(request, env, url) {
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<title>${escapeHtml(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;` +
     `line-height:1.5;color:#1c2b2a}a.open{display:inline-block;background:#0f766e;color:#fff;padding:.75rem 1.25rem;border-radius:.5rem;` +
-    `text-decoration:none}code{font-size:1.4rem;letter-spacing:.15em}</style></head><body>${bodyHtml}</body></html>`,
+    `text-decoration:none}a.step{display:inline-block;border:2px solid #0f766e;color:#0f766e;padding:.5rem 1rem;border-radius:.5rem;` +
+    `text-decoration:none;font-weight:600}ol{padding-left:1.25rem}li{margin-bottom:1.25rem}.muted{color:#5b6b6a;font-size:.95rem}` +
+    `code{font-size:1.4rem;letter-spacing:.15em}</style></head><body>${bodyHtml}</body></html>`,
     { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
   );
   if (!invite) {
     return page('Holiday Planner', '<h1>This invitation has run out</h1><p>Ask for a new link; they last a week.</p>', 404);
   }
+  const circle = escapeHtml(invite.name);
+  const openApp =
+    `<p><a class="open" href="holidayplanner://join/${code}">Open in Holiday Planner</a></p>` +
+    `<p class="muted">If nothing happens, open the app, go to <b>Settings → Circles → Join with a code</b> and type:</p>` +
+    `<p><code>${code}</code></p>`;
+  const testers = text(env.TESTERS_URL);
+  if (!/^https:\/\//.test(testers)) {
+    return page(`Join ${invite.name}`, `<h1>You are invited to ${circle}</h1>${openApp}`, 200);
+  }
+  const optIn = `https://play.google.com/apps/testing/${APP_PACKAGE}`;
+  const install = `https://play.google.com/store/apps/details?id=${APP_PACKAGE}&referrer=${encodeURIComponent(`join=${code}`)}`;
   return page(
     `Join ${invite.name}`,
-    `<h1>You are invited to ${escapeHtml(invite.name)}</h1>` +
-    `<p><a class="open" href="holidayplanner://join/${code}">Open in Holiday Planner</a></p>` +
-    `<p>If nothing happens, open the app, choose <b>Join a circle</b> and type this code:</p><p><code>${code}</code></p>`,
+    `<h1>You are invited to ${circle}</h1>` +
+    `<p>Holiday Planner is a shared place to collect spots, trips and routes. It is still in testing on Google Play, ` +
+    `so getting it takes three taps:</p><ol>` +
+    `<li><a class="step" href="${escapeHtml(testers)}">1. Join the testers group</a><br>` +
+    `<span class="muted">Tap <b>Join group</b>, using the Google account your phone uses for Google Play.</span></li>` +
+    `<li><a class="step" href="${optIn}">2. Become a tester</a><br>` +
+    `<span class="muted">Tap <b>Become a tester</b>. You can leave the test at any time.</span></li>` +
+    `<li><a class="step" href="${escapeHtml(install)}">3. Install the app</a><br>` +
+    `<span class="muted">Open it and sign in with Google: you land straight in ${circle}. ` +
+    `If Play says the app is not available, wait a minute after step 2 and try again.</span></li></ol>` +
+    `<h2>Already have the app?</h2>${openApp}`,
     200,
   );
 }

@@ -14,6 +14,7 @@ import com.pat.app.holidayplanner.data.remote.UsageCounter
 import com.pat.app.holidayplanner.data.repo.UsageReporter
 import com.pat.app.holidayplanner.data.repo.AccountRepository
 import com.pat.app.holidayplanner.data.repo.CircleRepository
+import com.pat.app.holidayplanner.data.share.InstallInvitation
 import com.pat.app.holidayplanner.data.share.ShareTargets
 import com.pat.app.holidayplanner.ui.circles.CirclesViewModel
 import com.pat.app.holidayplanner.data.prefs.SessionStore
@@ -139,6 +140,7 @@ val appModule = module {
     single { AccountRepository(get(), get(), get(), get(), get()) }
     single { CircleRepository(get(), get(), get()) }
     single { ShareTargets(androidContext()) }
+    single { InstallInvitation(androidContext(), get()) }
     single { CountryRepository(get(), get(), get(), get()) }
     single { CityRepository(get(), get(), get(), get()) }
     single { CityLift(get(), get(), get()) }

@@ -20,6 +20,9 @@ private const val FOLDER = "updates"
 private const val APK_SUFFIX = ".apk"
 private const val HEX_MASK = 0xff
 
+/** The build type that goes to Google Play (see app/build.gradle.kts). */
+private const val PLAY_BUILD = "play"
+
 /** A newer version, downloaded, checked, and waiting for one tap. */
 data class ReadyUpdate(val versionName: String, val versionCode: Long, val file: File)
 
@@ -52,8 +55,13 @@ class AppUpdater(
     /** The update waiting to be installed, if there is one. */
     val state: StateFlow<ReadyUpdate?> = ready.asStateFlow()
 
-    /** Debug builds are signed with a different key, so a release could never install over them. */
-    private val enabled: Boolean get() = !BuildConfig.DEBUG && server.isConfigured
+    /**
+     * Debug builds are signed with a different key, so a release could never install over them.
+     * The Play build leaves updates to Google Play: Play signs it with its own key, and its rules
+     * allow no other way of updating.
+     */
+    private val enabled: Boolean
+        get() = !BuildConfig.DEBUG && BuildConfig.BUILD_TYPE != PLAY_BUILD && server.isConfigured
 
     suspend fun check(allowDownload: Boolean): UpdateCheck {
         if (!enabled) return UpdateCheck.NOT_SET_UP

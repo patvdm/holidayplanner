@@ -459,6 +459,30 @@ test('signing out ends the session of that phone only', async () => {
   assert.equal((await tablet({ action: 'pull', since: 0 })).ok, true);
 });
 
+test('an invitation page walks a newcomer through the Play test, and the install carries the code', async () => {
+  const group = 'https://groups.google.com/g/holiday-testers';
+  const { signIn, page } = start({ TESTERS_URL: group });
+  const anna = await signIn(ANNA);
+  const { link, code } = await anna({ action: 'invite', circleId: anna.circleId });
+  const path = new URL(link).pathname;
+
+  const { status, html } = await page(path);
+  assert.equal(status, 200);
+  assert.ok(html.includes(group));
+  assert.ok(html.includes('https://play.google.com/apps/testing/com.pat.app.holidayplanner'));
+  assert.ok(html.includes(`id=com.pat.app.holidayplanner&#38;referrer=join%3D${code}`));
+  assert.ok(html.includes(`holidayplanner://join/${code}`));
+
+  // Without a test group set, the page only offers to open the app.
+  const { page: bare, signIn: signInBare } = start();
+  const ben = await signInBare(BEN);
+  const invited = await ben({ action: 'invite', circleId: ben.circleId });
+  const simple = (await bare(new URL(invited.link).pathname)).html;
+  assert.ok(simple.includes(`holidayplanner://join/${invited.code}`));
+  assert.ok(!simple.includes('play.google.com'));
+  assert.ok(!simple.includes('<b>Bold'), 'the circle name is escaped');
+});
+
 /** R2, as far as photos and updates use it. */
 function fakeBucket() {
   const objects = new Map();

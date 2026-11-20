@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import com.pat.app.holidayplanner.data.prefs.SessionStore
+import com.pat.app.holidayplanner.data.share.InstallInvitation
 import com.pat.app.holidayplanner.data.share.ShareTargets
 import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
@@ -35,6 +36,7 @@ class HolidayPlannerApp : Application(), SingletonImageLoader.Factory {
     private val updateScheduler: UpdateScheduler by inject()
     private val session: SessionStore by inject()
     private val shareTargets: ShareTargets by inject()
+    private val installInvitation: InstallInvitation by inject()
 
     /** Outlives every screen, for the repair and the picture search below. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -62,6 +64,8 @@ class HolidayPlannerApp : Application(), SingletonImageLoader.Factory {
         appScope.launch { attachments.resumeUploads() }
         // The share sheet's entries follow the circles, whenever the backend says they changed.
         appScope.launch { session.circles.distinctUntilChanged().collect { shareTargets.publish(it) } }
+        // Installed through an invitation: its circle is joined after sign-in, without a second tap.
+        appScope.launch { installInvitation.checkOnce() }
     }
 
     /** The image loader every picture goes through, fetching with a name Wikimedia will serve. */

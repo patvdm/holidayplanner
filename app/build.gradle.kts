@@ -90,6 +90,12 @@ android {
                 enable = false
             }
         }
+        // For Google Play: the release, without the app's own update channel and the permission to
+        // install packages that it needs, which Play allows no app it distributes to use.
+        // `.\gradlew.bat :app:bundlePlay` makes app/build/outputs/bundle/play/app-play.aab.
+        create("play") {
+            initWith(getByName("release"))
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -168,6 +174,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
+    implementation(libs.install.referrer)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
