@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import com.pat.app.holidayplanner.ui.components.AddedBy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -174,6 +175,7 @@ fun SpotDetailScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                AddedBy(state.spot?.meta, long = true)
                 // First when it is there: opened from a trip, the trip's side of it is why you came.
                 TripStopCard(itemId = tripItemId, onSpotChanged = onTripSpotChanged, onRemoved = onBack)
                 LinksSection(

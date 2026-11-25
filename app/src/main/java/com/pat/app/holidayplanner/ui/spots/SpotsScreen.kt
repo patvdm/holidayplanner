@@ -44,6 +44,8 @@ import com.pat.app.holidayplanner.ui.components.SyncRefreshBox
 import com.pat.app.holidayplanner.ui.components.SyncStatusIcon
 import com.pat.app.holidayplanner.ui.components.Thumbnail
 import com.pat.app.holidayplanner.ui.components.TypeBadge
+import com.pat.app.holidayplanner.ui.components.AddedBy
+import androidx.compose.ui.Alignment
 import com.pat.app.holidayplanner.ui.components.label
 import com.pat.app.holidayplanner.ui.components.noteOrNull
 import com.pat.app.holidayplanner.ui.explore.label
@@ -214,10 +216,14 @@ private fun SpotListItem(row: SpotListRow, onClick: () -> Unit, onTogglePriority
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     StatusChip(row.spot.status)
                     MarkBadges(row.spot.marks)
                     TypeBadge(row.spot.type)
+                    AddedBy(row.spot.meta)
                 }
                 row.spot.notes.noteOrNull()?.let { note ->
                     Text(

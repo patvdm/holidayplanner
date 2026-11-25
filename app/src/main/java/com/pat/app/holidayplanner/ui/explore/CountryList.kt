@@ -63,6 +63,7 @@ import com.pat.app.holidayplanner.ui.components.MarkBadges
 import com.pat.app.holidayplanner.ui.components.StatusChip
 import com.pat.app.holidayplanner.ui.components.Thumbnail
 import com.pat.app.holidayplanner.ui.components.TypeBadge
+import com.pat.app.holidayplanner.ui.components.AddedBy
 import com.pat.app.holidayplanner.ui.components.noteOrNull
 import com.pat.app.holidayplanner.ui.components.label
 import com.pat.app.holidayplanner.ui.components.rememberKeyboardDismiss
@@ -505,6 +506,7 @@ private fun SpotRowItem(
                     StatusChip(row.spot.status)
                     MarkBadges(row.spot.marks)
                     TypeBadge(row.spot.type)
+                    AddedBy(row.spot.meta)
                 }
                 // The reason a place was saved is usually the first thing written about it.
                 row.spot.notes.noteOrNull()?.let { note ->

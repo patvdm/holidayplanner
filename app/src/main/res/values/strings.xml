@@ -39,6 +39,8 @@
     <string name="sort_recent">Recently added</string>
     <string name="sort_alphabetical">A to Z</string>
     <string name="sort_custom">Custom (starred first)</string>
+    <string name="added_by_you">You</string>
+    <string name="added_by">Added by %1$s</string>
 
     <string name="menu_set_status">Status: %1$s</string>
     <string name="filter_clear">Clear filters</string>

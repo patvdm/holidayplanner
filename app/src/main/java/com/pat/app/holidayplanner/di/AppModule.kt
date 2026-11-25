@@ -21,6 +21,7 @@ import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.image.PhotoQueue
 import com.pat.app.holidayplanner.data.update.AppUpdater
 import com.pat.app.holidayplanner.data.update.PlayUpdates
+import com.pat.app.holidayplanner.data.repo.Authors
 import com.pat.app.holidayplanner.data.update.UpdateScheduler
 import com.pat.app.holidayplanner.data.update.UpdateServer
 import com.pat.app.holidayplanner.data.image.PhotoScaler
@@ -132,6 +133,7 @@ val appModule = module {
     single { UpdateServer(get()) }
     single { AppUpdater(androidContext(), get()) }
     single { PlayUpdates(androidContext()) }
+    single { Authors(get(), get()) }
     single { UpdateScheduler(androidContext()) }
     single { syncTables(get()) }
     single { SyncRepository(get(), get(), get(), get(), get(), get()) }
