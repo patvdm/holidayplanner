@@ -2,7 +2,10 @@ package com.pat.app.holidayplanner.ui.explore
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import com.pat.app.holidayplanner.data.remote.PictureSource
+import com.pat.app.holidayplanner.ui.components.PictureChooser
+import org.koin.compose.koinInject
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +52,8 @@ import com.pat.app.holidayplanner.ui.components.SyncRefreshBox
 import com.pat.app.holidayplanner.ui.components.SyncStatusIcon
 import com.pat.app.holidayplanner.ui.components.PriorityStar
 import com.pat.app.holidayplanner.ui.components.ReorderableColumn
+import com.pat.app.holidayplanner.ui.components.SortMenu
+import com.pat.app.holidayplanner.domain.SortScope
 import com.pat.app.holidayplanner.ui.components.TextInputDialog
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -62,6 +67,7 @@ fun CountriesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<CountryRow?>(null) }
+    var changingPicture by remember { mutableStateOf<CountryRow?>(null) }
 
     Scaffold(
         // The tab bar below is already accounted for by the navigation Scaffold, so adding the
@@ -72,6 +78,7 @@ fun CountriesScreen(
                 title = { TabTitle(stringResource(R.string.tab_explore)) },
                 actions = {
                     SyncStatusIcon()
+                    SortMenu(SortScope.COUNTRIES, state.sortMode, viewModel::setSortMode)
                     IconButton(onClick = onSearch) {
                         Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.action_search))
                     }
@@ -98,7 +105,7 @@ fun CountriesScreen(
                         idOf = { it.country.meta.id },
                         sortKeyOf = { it.country.sortKey },
                         groupOf = { it.country.priority },
-                        reorderable = true,
+                        reorderable = state.canReorder,
                         onMoved = viewModel::move,
                         modifier = Modifier.weight(1f),
                     ) { row, handle ->
@@ -109,6 +116,7 @@ fun CountriesScreen(
                             onClick = { onOpenCountry(row.country.meta.id) },
                             onPriority = { viewModel.setPriority(row.country.meta.id, it) },
                             onRename = { renaming = row },
+                            onChangePicture = { changingPicture = row },
                             onDelete = { viewModel.requestDelete(row.country.meta.id, row.country.name) },
                         )
                     }
@@ -127,6 +135,22 @@ fun CountriesScreen(
                 renaming = null
             },
             onDismiss = { renaming = null },
+        )
+    }
+
+    changingPicture?.let { row ->
+        val pictures: PictureSource = koinInject()
+        PictureChooser(
+            load = { pictures.candidatesForPlace(row.country.name, within = "") },
+            onChoose = {
+                viewModel.setPicture(row.country.meta.id, it)
+                changingPicture = null
+            },
+            onFindAgain = {
+                viewModel.setPicture(row.country.meta.id, "")
+                changingPicture = null
+            },
+            onDismiss = { changingPicture = null },
         )
     }
 
@@ -152,13 +176,14 @@ private fun CountryRowItem(
     onClick: () -> Unit,
     onPriority: (Priority) -> Unit,
     onRename: () -> Unit,
+    onChangePicture: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .combinedClickable(onClick = onClick, onLongClick = onChangePicture)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -184,6 +209,7 @@ private fun CountryRowItem(
             RowMenu(
                 onRename = onRename,
                 onDelete = onDelete,
+                onChangePicture = onChangePicture,
             )
             handle?.invoke()
         }
@@ -191,11 +217,12 @@ private fun CountryRowItem(
     }
 }
 
-/** The per-row overflow: rename, delete. */
+/** The per-row overflow: rename, change picture, delete. */
 @Composable
 fun RowMenu(
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onChangePicture: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val putKeyboardAway = rememberKeyboardDismiss()
@@ -224,6 +251,15 @@ fun RowMenu(
                 onRename()
             },
         )
+        onChangePicture?.let { change ->
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.picture_change)) },
+                onClick = {
+                    expanded = false
+                    change()
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Text(stringResource(R.string.action_delete)) },
             onClick = {

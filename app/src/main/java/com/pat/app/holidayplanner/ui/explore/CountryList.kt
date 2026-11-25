@@ -215,6 +215,8 @@ private fun EntryContent(entry: Entry, state: CountryUiState, actions: CountryAc
                 imageUrl = country.imageUrl,
                 title = "${CountryCatalog.flag(country.isoCode)} ${country.name}".trim(),
                 onClick = { actions.onOpenPicture(country.imageUrl) },
+                // An empty id is the country itself, as the screen's own "Change picture" uses.
+                onLongClick = { actions.onChangePicture("") },
             )
         }
         Entry.CountryOwn -> Attachments(

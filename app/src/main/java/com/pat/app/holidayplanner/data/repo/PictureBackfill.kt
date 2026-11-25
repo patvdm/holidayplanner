@@ -50,8 +50,12 @@ class PictureBackfill(
     private val links: LinkRepository,
 ) {
 
-    /** Ids tried since the process started, so an offline phone does not loop on the same rows. */
-    private val tried = mutableSetOf<String>()
+    /**
+     * Ids whose search failed since the process started, so an offline phone does not loop on the
+     * same rows. A search that answers stores a picture or [NO_PICTURE], so the row only comes back
+     * blank when somebody asks for "Find again", and then it is searched straight away.
+     */
+    private val failed = mutableSetOf<String>()
 
     private val wanted: Flow<List<Wanted>> = combine(
         countries.observeWithoutPicture(),
@@ -85,9 +89,8 @@ class PictureBackfill(
         retryPlacesWithoutPictureOnce()
         recheckAutomaticSpotPicturesOnce()
         wanted.conflate().collect { batch ->
-            batch.filter { it.id !in tried }.take(MAX_PER_ROUND).forEach { row ->
-                tried += row.id
-                fetch(row)
+            batch.filter { it.id !in failed }.take(MAX_PER_ROUND).forEach { row ->
+                if (!fetch(row)) failed += row.id
                 delay(PAUSE_MS)
             }
         }
@@ -158,12 +161,11 @@ class PictureBackfill(
         websites = links.webUrlsOf(row.spot.meta.id),
     )
 
-    private suspend fun fetch(row: Wanted) {
-        row.lookup().onSuccess { url ->
-            row.store(url ?: NO_PICTURE)
-            Log.d(TAG, "${row.id}: ${url ?: "nothing found"}")
-        }.onFailure {
-            Log.w(TAG, "${row.id}: left for next time (${it.message})")
-        }
-    }
+    /** False when the search could not be made, which leaves the row blank for the next start. */
+    private suspend fun fetch(row: Wanted): Boolean = row.lookup().onSuccess { url ->
+        row.store(url ?: NO_PICTURE)
+        Log.d(TAG, "${row.id}: ${url ?: "nothing found"}")
+    }.onFailure {
+        Log.w(TAG, "${row.id}: left for next time (${it.message})")
+    }.isSuccess
 }

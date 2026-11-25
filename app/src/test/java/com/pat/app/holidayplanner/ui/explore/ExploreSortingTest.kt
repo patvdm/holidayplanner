@@ -1,6 +1,7 @@
 package com.pat.app.holidayplanner.ui.explore
 
 import com.pat.app.holidayplanner.data.local.CountryEntity
+import com.pat.app.holidayplanner.data.local.CountryRow
 import com.pat.app.holidayplanner.data.local.SpotEntity
 import com.pat.app.holidayplanner.data.local.SpotRow
 import com.pat.app.holidayplanner.data.local.SyncMeta
@@ -42,6 +43,38 @@ class ExploreSortingTest {
         assertEquals("V" to null, order.dropNeighbours("h2"))
         assertEquals(null, order.dropNeighbours("missing"))
     }
+
+    @Test
+    fun `countries go custom with starred first, or plainly A to Z`() {
+        val rows = listOf(
+            country(id = "c1", name = "slovenia", sortKey = "G"),
+            country(id = "c2", name = "Netherlands", sortKey = "V", priority = Priority.HIGH),
+            country(id = "c3", name = "Austria", sortKey = "k"),
+        )
+
+        assertEquals(
+            listOf("Netherlands", "slovenia", "Austria"),
+            rows.sortedCountries(SortMode.MANUAL).map { it.country.name },
+        )
+        assertEquals(
+            listOf("Austria", "Netherlands", "slovenia"),
+            rows.sortedCountries(SortMode.ALPHABETICAL).map { it.country.name },
+        )
+    }
+
+    private fun country(id: String, name: String, sortKey: String, priority: Priority = Priority.NORMAL) =
+        CountryRow(
+            country = CountryEntity(
+                meta = meta(id, 1),
+                name = name,
+                isoCode = "",
+                sortKey = sortKey,
+                priority = priority,
+                imageUrl = "",
+            ),
+            cityCount = 0,
+            spotCount = 0,
+        )
 
     private fun spot(
         id: String,

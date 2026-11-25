@@ -2,6 +2,7 @@ package com.pat.app.holidayplanner.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -93,7 +94,8 @@ fun BoxScope.FlagFallback(flag: String) {
 /**
  * The wide picture at the top of a country, city or spot screen, with the name written over it.
  * Without a picture it is a plain band in the container colour, so the screen reads the same.
- * With [onClick], tapping the picture opens it full size.
+ * With [onClick], tapping the picture opens it full size; with [onLongClick], holding the banner
+ * (picture or not) does that instead, which is how its picture is changed.
  */
 @Composable
 fun HeroImage(
@@ -102,22 +104,27 @@ fun HeroImage(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val url = imageUrl.pictureUrlOrNull()
+    val open = onClick.takeIf { url != null }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(HERO_HEIGHT_DP.dp)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .combinedClickable(
+                enabled = open != null || onLongClick != null,
+                onClick = { open?.invoke() },
+                onLongClick = onLongClick,
+            ),
     ) {
         if (url != null) {
             AsyncImage(
                 model = url,
-                contentDescription = onClick?.let { stringResource(R.string.picture_open) },
+                contentDescription = open?.let { stringResource(R.string.picture_open) },
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+                modifier = Modifier.fillMaxSize(),
             )
             HeroScrim()
         }

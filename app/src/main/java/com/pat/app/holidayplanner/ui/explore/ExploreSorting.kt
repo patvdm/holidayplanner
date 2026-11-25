@@ -1,5 +1,6 @@
 package com.pat.app.holidayplanner.ui.explore
 
+import com.pat.app.holidayplanner.data.local.CountryRow
 import com.pat.app.holidayplanner.data.local.SpotRow
 import com.pat.app.holidayplanner.data.local.SyncMeta
 import com.pat.app.holidayplanner.domain.Priority
@@ -10,6 +11,12 @@ import com.pat.app.holidayplanner.domain.SortMode
  * small. Manual order is by sort key with the id as tiebreaker, and every other mode falls back to
  * the manual order so equal items keep a stable, meaningful sequence.
  */
+
+/** The country list: the custom order (starred first, then as dragged), or A to Z. */
+fun List<CountryRow>.sortedCountries(mode: SortMode): List<CountryRow> = when (mode) {
+    SortMode.ALPHABETICAL -> sortedWith(alphabeticalOrder<CountryRow> { it.country.name }.thenBy { it.country.meta.id })
+    else -> sortedWith(priorityOrder({ it.country.priority }, { it.country.sortKey }, { it.country.meta }))
+}
 
 /**
  * A city's own order puts its high-priority spots first (Pat, 2026-11-04), each group in the order

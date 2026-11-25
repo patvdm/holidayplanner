@@ -44,7 +44,7 @@ fun SortMenu(scope: SortScope, selected: SortMode, onSelect: (SortMode) -> Unit)
     ) {
         scope.options.forEach { mode ->
             DropdownMenuItem(
-                text = { Text(stringResource(mode.label())) },
+                text = { Text(stringResource(mode.label(scope))) },
                 leadingIcon = { RadioButton(selected = mode == selected, onClick = null) },
                 onClick = {
                     expanded = false
@@ -54,6 +54,10 @@ fun SortMenu(scope: SortScope, selected: SortMode, onSelect: (SortMode) -> Unit)
         }
     }
 }
+
+/** Countries are dragged into their own order, so theirs is called what it is. */
+fun SortMode.label(scope: SortScope): Int =
+    if (scope == SortScope.COUNTRIES && this == SortMode.MANUAL) R.string.sort_custom else label()
 
 fun SortMode.label(): Int = when (this) {
     SortMode.MANUAL -> R.string.sort_manual

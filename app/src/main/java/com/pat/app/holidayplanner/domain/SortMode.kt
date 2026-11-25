@@ -16,7 +16,7 @@ enum class SortMode {
 enum class SortScope(val prefKey: String, val options: List<SortMode>) {
     COUNTRIES(
         prefKey = "countries",
-        options = listOf(SortMode.MANUAL, SortMode.RECENT, SortMode.ALPHABETICAL),
+        options = listOf(SortMode.MANUAL, SortMode.ALPHABETICAL),
     ),
     // A saved PRIORITY or HEARTS from before reads as MANUAL through parse.
     SPOTS(
