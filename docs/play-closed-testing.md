@@ -99,6 +99,14 @@ only offers to open the app, with no steps for someone who does not have it.
 Once the review has passed: in the app, **Settings → Circles → Invite** on a circle, and send the
 link however you like. Invitations last a week.
 
+## Updates
+
+Each later version: `.\gradlew.bat :app:bundlePlay`, then **Create new release** on the same track.
+Play updates phones by itself, and the app also asks Play whenever it is opened: if a newer version
+is out, Play shows a small "Update?" sheet, downloads it in the background, and the app then offers
+**Restart**. Someone who taps "No thanks" is asked again the next time the app starts, or can use
+**Settings → Check for updates**.
+
 ## You and your wife on Play too (optional)
 
 The Play copy is signed by Google, so it cannot update the one installed from the update channel:

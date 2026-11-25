@@ -175,6 +175,8 @@ dependencies {
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
     implementation(libs.install.referrer)
+    // Play's in-app updates; only the play build asks (data/update/PlayUpdates.kt).
+    implementation(libs.play.app.update)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 

@@ -35,6 +35,10 @@ import com.pat.app.holidayplanner.data.prefs.AppPreferences
 import com.pat.app.holidayplanner.data.sync.SyncStatus
 import com.pat.app.holidayplanner.domain.ThemeMode
 import com.pat.app.holidayplanner.data.update.AppUpdater
+import com.pat.app.holidayplanner.data.update.PlayUpdateState
+import com.pat.app.holidayplanner.data.update.PlayUpdates
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.pat.app.holidayplanner.data.update.UpdateCheck
 import com.pat.app.holidayplanner.ui.components.BackTopBar
 import java.time.Instant
@@ -190,17 +194,23 @@ private fun formatTimestamp(epochMillis: Long): String =
  * version found this way is offered by the same prompt the background check uses.
  */
 @Composable
-private fun UpdateCheckRow(updater: AppUpdater = koinInject()) {
+private fun UpdateCheckRow(updater: AppUpdater = koinInject(), play: PlayUpdates = koinInject()) {
     var checking by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<UpdateCheck?>(null) }
     val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
 
     OutlinedButton(
         enabled = !checking,
         onClick = {
             checking = true
             scope.launch {
-                outcome = updater.check(allowDownload = true)
+                outcome = if (play.enabled) {
+                    // Asked for, so Play offers it again even after an earlier "not now".
+                    play.check().also { if (play.status.value == PlayUpdateState.AVAILABLE) play.start(launcher) }
+                } else {
+                    updater.check(allowDownload = true)
+                }
                 checking = false
             }
         },
@@ -212,8 +222,9 @@ private fun UpdateCheckRow(updater: AppUpdater = koinInject()) {
             text = stringResource(
                 when (it) {
                     UpdateCheck.UP_TO_DATE -> R.string.update_up_to_date
-                    UpdateCheck.READY -> R.string.update_found
-                    UpdateCheck.WAITING, UpdateCheck.FAILED -> R.string.update_failed
+                    UpdateCheck.READY -> if (play.enabled) R.string.update_found_play else R.string.update_found
+                    UpdateCheck.WAITING, UpdateCheck.FAILED ->
+                        if (play.enabled) R.string.update_failed_play else R.string.update_failed
                     UpdateCheck.NOT_SET_UP -> R.string.update_not_set_up
                 },
             ),
