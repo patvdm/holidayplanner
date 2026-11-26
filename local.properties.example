@@ -7,9 +7,6 @@
 # --- Required: the backend (tools/mcp/README.md) ----------------------------------------------
 # The Cloudflare Worker's /api, e.g. https://holiday-planner.your-name.workers.dev/api
 SHEETS_URL=
-# The Worker's SHEETS_SECRET. Only the tools on this PC (tools/import) use it; a build with
-# sign-in never carries it.
-SHEETS_SECRET=
 
 # --- Sign-in with Google (tools/mcp/README.md, "Signing in and circles") ----------------------
 # The Web application client ID from Google Cloud, Google Auth Platform, Clients. Not a secret;

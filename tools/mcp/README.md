@@ -42,10 +42,9 @@ The same Worker is also the app's backend: see "The database" below.
 2. **Cloudflare.** Sign up at dash.cloudflare.com (free). *Compute (Workers) → Create → Start with
    Hello World*, name it `holiday-planner`, deploy, then *Edit code*, replace everything with
    `worker.js`, and deploy again.
-3. **Secrets.** In the Worker: *Settings → Variables and Secrets → Add*, type **Secret**, two of them:
-   - `SHEETS_SECRET`: the secret from `local.properties`
-   - `ACCESS_TOKEN`: a long random string (a password manager can generate one)
-   Deploy once more so the secrets apply.
+3. **Secret.** In the Worker: *Settings → Variables and Secrets → Add*, type **Secret**:
+   `ACCESS_TOKEN`, a long random string (a password manager can generate one). Deploy once more
+   so it applies. Leave `SHEETS_SECRET` unset: see "The shared password" below.
 4. **Claude.** In claude.ai: *Settings → Connectors → Add custom connector*. Name `Holiday Planner`,
    URL `https://holiday-planner.<your-subdomain>.workers.dev/<ACCESS_TOKEN>/mcp`, no OAuth. Enable it
    in a chat's tools menu (it is on by default for new chats).
@@ -73,8 +72,7 @@ Setting it up:
    name it `Holiday Planner Worker`, set *API restrictions* to **Places API (New)** and
    **Geocoding API**, and leave *Application restrictions* at None. In the Worker add it as a
    **Secret** named `GOOGLE_KEY`.
-4. **Code.** Paste the current `worker.js` over the old one and deploy. `SHEETS_SECRET` stays as
-   it is (it is now the password for `/api`); `SHEETS_URL` is no longer used and can be deleted.
+4. **Code.** Paste the current `worker.js` over the old one and deploy.
 5. **Check.** This should answer `{"ok":true,"service":"holiday-planner"}`:
    ```bash
    curl https://holiday-planner.<your-subdomain>.workers.dev/api
@@ -115,8 +113,10 @@ members. Someone sees and changes only the circles they are in.
   offers to open the app and shows the code to type in.
 - **The app on its own**, with no circle attached, is `https://<worker>/get`: the same walk through
   the Play test (it needs `TESTERS_URL`), after which signing in gives an empty circle of one's own.
-- **The shared password** still works, for the import tools and builds of the app from before
-  sign-in. It reaches the `home` circle only.
+- **The shared password** is off, and should stay off: with `SHEETS_SECRET` unset the Worker
+  refuses every `/api` call that has no session. It once let pre-sign-in builds and the import
+  scripts in, and it reaches the whole `home` circle, so setting it again reopens that door to
+  anyone holding an old APK. Everything it was for now signs in or uses the connector.
 - **The connector** works in the `home` circle unless a tool call names another one with
   `circle`. Only circles listed by id in the Worker variable `CONNECTOR_CIRCLES` (comma-separated)
   can be named, so a stranger's circle with the same name is never reached. Claude sees their

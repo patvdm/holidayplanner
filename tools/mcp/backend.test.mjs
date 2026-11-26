@@ -141,6 +141,11 @@ test('the password is needed', async () => {
   assert.deepEqual(await api({ secret: 'wrong', action: 'ping' }), { ok: false, error: 'unauthorized' });
   assert.equal((await api({ action: 'ping' })).ok, true);
   assert.equal((await api({ action: 'nonsense' })).error, 'unknown_action');
+  // With no password set, as now, nothing gets in without a session, not even an empty password.
+  const closed = start({ SHEETS_SECRET: '' });
+  assert.equal((await closed.api({ action: 'pull', since: 0 })).error, 'unauthorized');
+  assert.equal((await closed.raw({ secret: '', action: 'pull', since: 0 })).error, 'unauthorized');
+  assert.match(await closed.tool('list_places', {}), /Nothing saved yet/);
 });
 
 test('a pushed row comes back on a pull, as strings', async () => {

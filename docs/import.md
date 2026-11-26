@@ -1,13 +1,12 @@
 # Adding places without the app
 
-Two ways, both through the Worker, and both file places into the home circle:
+Both ways go through the Holiday Planner connector (`tools/mcp/README.md`), whose `add_places`
+tool files up to 20 places at a time, into the home circle unless another circle is named:
 
-- **The claude.ai connector** (`tools/mcp/README.md`): ask Claude in any chat to add places, and its
-  `add_places` tool does it, up to 20 at a time.
-- **From this repo**: `python tools/import/inbox.py places.csv` sends a CSV to the Worker's inbox,
-  20 places per call. `/import-places` in Claude Code does the shaping for you.
+- **In any claude.ai chat** with the connector on: ask Claude to add the places.
+- **In Claude Code** in this repo: `/import-places` shapes a messy list and sends it the same way.
 
-The CSV has a header row and any of these columns:
+Each place can have these fields:
 
 | column | what goes in it |
 |---|---|
@@ -27,8 +26,7 @@ reported as `exists` and not added twice.
 
 Paste this into a claude.ai Project's instructions, or at the top of a chat, then paste your list:
 
-> Turn the list I give you into CSV rows with exactly these columns,
-> header row first: country, city, spot, type, priority, notes, link. One real place per row; a
+> Turn the list I give you into a table with exactly these columns: country, city, spot, type, priority, notes, link. One real place per row; a
 > line that names several things becomes several rows. spot is the place as Google Maps would find
 > it. city is the town I would look under, even if the place is strictly in a neighbouring town
 > (say so in notes). type is poi, restaurant or accommodation. priority is "high" only for things I
@@ -37,5 +35,5 @@ Paste this into a claude.ai Project's instructions, or at the top of a chat, the
 > For a bare country or region, add one obvious anchor place and write "suggested" in notes.
 > Output only the table.
 
-Save the table as a CSV and run `python tools/import/inbox.py` on it, or paste the list into a
-chat that has the connector and ask Claude to add the places.
+Or skip the table: paste the list into a chat that has the connector and ask Claude to add the
+places.

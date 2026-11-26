@@ -10,7 +10,8 @@
  * database. The connector's tools read and write that database directly.
  *
  * Secrets (set in the Worker's settings, never in this file):
- *   SHEETS_SECRET  the password the app sends with every /api call, same as local.properties
+ *   SHEETS_SECRET  leave unset. It was the shared password of builds from before sign-in and of the
+ *                  import scripts, and reaches the whole home circle; unset, every /api call needs a session
  *   ACCESS_TOKEN   a long random string; the connector URL is https://<worker>/<ACCESS_TOKEN>/mcp
  *   GOOGLE_CLIENT_ID  the Web client ID people sign in to with Google (not a secret; a plain variable is fine)
  *   OWNER_EMAILS   Google addresses, comma-separated, that get the home circle (everything saved before sign-in)
@@ -1291,8 +1292,8 @@ async function ensureSchema(db) {
 }
 
 /**
- * Who is calling. The shared password (older builds of the app, the import tools, the connector)
- * sees the home circle and nothing else; a signed-in person sees the circles they belong to.
+ * Who is calling. The shared password (off unless SHEETS_SECRET is set) and the connector see the
+ * home circle and nothing else; a signed-in person sees the circles they belong to.
  */
 const SHARED = Object.freeze({ accountId: '', userRowId: '', name: '' });
 

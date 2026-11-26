@@ -16,11 +16,10 @@ their own.
    GOOGLE_CLIENT_ID=<the Web OAuth client ID>.apps.googleusercontent.com
    MAPS_API_KEY=
    PHOTOS_URL=https://holiday-planner.<your-subdomain>.workers.dev
-   SHEETS_SECRET=<the Worker's SHEETS_SECRET>
    ```
 
-   `SHEETS_URL` keeps its old name but is the Worker's `/api`. `SHEETS_SECRET` never goes into a
-   build with sign-in; only the tools on this PC (`tools/import`) use it.
+   `SHEETS_URL` keeps its old name but is the Worker's `/api`. Everyone signs in with Google, so
+   there is no shared password any more.
 
    `app/build.gradle.kts` reads them into `BuildConfig` (missing keys become empty strings, so a
    fresh checkout still builds).
@@ -99,7 +98,7 @@ Single `:app` module, package-by-feature under `com.pat.app.holidayplanner`:
 - `domain/` pure logic (sort keys, Maps URLs, parsing)
 - `ui/` one package per screen family, plus `navigation/` and `components/`
 - `tools/mcp/` the Cloudflare Worker (backend, photos, invitation pages, claude.ai connector)
-- `tools/import/` adding places from this PC
+- `.claude/skills/import-places` shaping a list of places and adding it through the connector
 
 ## How data moves
 
