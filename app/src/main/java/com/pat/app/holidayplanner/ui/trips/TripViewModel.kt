@@ -96,12 +96,12 @@ class TripViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), TripUiState())
 
-    /** A flight starts as a day and is filled in on its own screen, which opens at once. */
-    fun addFlight(date: LocalDate, onCreated: (String) -> Unit) {
+    /** A flight or train starts as a day and is filled in on its own screen, which opens at once. */
+    fun addJourney(type: TripItemType, date: LocalDate, onCreated: (String) -> Unit) {
         viewModelScope.launch {
             val id = repository.addItem(
                 tripId = tripId,
-                type = TripItemType.FLIGHT,
+                type = type,
                 startLocal = LocalTimes.writeDate(date),
             )
             onCreated(id)

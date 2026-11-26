@@ -258,13 +258,28 @@
     <string name="trip_pick_date">Pick a date</string>
     <string name="trip_pick_time">Pick a time</string>
     <string name="trip_pick_zone">Time zone</string>
-    <string name="trip_search_zone">Search time zones</string>
+    <string name="trip_search_zone">City, country or offset (e.g. +1)</string>
     <string name="delete_trip_message">Everything planned on it goes too.</string>
 
     <string name="item_spot">Spot</string>
     <string name="item_route">Route</string>
     <string name="item_flight">Flight</string>
     <string name="item_flight_number">Flight number</string>
+    <string name="item_train">Train</string>
+    <string name="item_train_number">Train number</string>
+    <string name="item_origin_station">From station</string>
+    <string name="item_destination_station">To station</string>
+    <string name="item_add_leg">Add connecting leg</string>
+    <string name="trip_journey">Journey</string>
+    <string name="trip_layover_wait">%1$s layover in %2$s</string>
+    <string name="trip_change_wait">%1$s to change in %2$s</string>
+    <string name="trip_layover_in">Layover in %1$s</string>
+    <string name="trip_change_in">Change in %1$s</string>
+    <plurals name="trip_changes">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
+    <string name="trip_zone_cities_more">%1$s and %2$d more</string>
     <string name="item_origin">From</string>
     <string name="item_destination">To</string>
     <string name="item_departs">Departs</string>

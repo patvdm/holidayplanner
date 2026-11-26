@@ -10,6 +10,7 @@ import com.pat.app.holidayplanner.data.local.dao.CascadeDao
 import com.pat.app.holidayplanner.data.local.dao.TripDao
 import com.pat.app.holidayplanner.data.local.dao.TripItemDao
 import com.pat.app.holidayplanner.data.sync.Transactor
+import com.pat.app.holidayplanner.domain.LocalTimes
 import com.pat.app.holidayplanner.domain.TripItemType
 import com.pat.app.holidayplanner.domain.newId
 import kotlinx.coroutines.flow.Flow
@@ -99,6 +100,19 @@ class TripRepository(
         return id
     }
 
+    /**
+     * Saves [previous] and puts the leg that follows it on the trip, filled in from it; answers
+     * the new leg's id. This is how a journey with a change is made, one leg at a time.
+     */
+    suspend fun addFollowingLeg(previous: TripItemEntity): String {
+        updateItem(previous)
+        val id = addItem(previous.tripId, previous.type)
+        val fresh = itemDao.find(id) ?: return id
+        itemDao.upsert(listOf(followingLeg(previous, fresh)))
+        writer.requestSync()
+        return id
+    }
+
     suspend fun updateItem(item: TripItemEntity) {
         val stamp = writer.stamp()
         itemDao.upsert(listOf(item.copy(meta = item.meta.touched(stamp.now, stamp.userId))))
@@ -128,4 +142,21 @@ class TripRepository(
         }
         writer.requestSync()
     }
+}
+
+/**
+ * The leg after [previous], as far as it can be known: it leaves where [previous] arrives, on that
+ * day and that clock, as the same kind and under the same booking. The time is left to be filled.
+ */
+internal fun followingLeg(previous: TripItemEntity, base: TripItemEntity): TripItemEntity {
+    val day = LocalTimes.dateOf(previous.endLocal) ?: LocalTimes.dateOf(previous.startLocal)
+    val zone = previous.endTimeZone.ifBlank { previous.startTimeZone }
+    return base.copy(
+        type = previous.type,
+        origin = previous.destination,
+        startLocal = day?.let(LocalTimes::writeDate).orEmpty(),
+        startTimeZone = zone,
+        endTimeZone = zone,
+        bookingRef = previous.bookingRef,
+    )
 }

@@ -201,8 +201,10 @@ const TOOLS = [
         date: { type: 'string', description: 'The day, yyyy-MM-dd.' },
         kind: {
           type: 'string',
-          enum: ['spot', 'route', 'flight'],
-          description: 'Default: route when `route` is given, flight when `origin` is, otherwise spot.',
+          enum: ['spot', 'route', 'flight', 'train'],
+          description: 'Default: route when `route` is given, flight when `origin` is, otherwise spot. A train ' +
+            'takes the same fields as a flight. For a journey with changes, add each leg on its own; the app ' +
+            'shows legs that meet (one arrives where the next leaves, within a day) as one journey.',
         },
         spot: { type: 'string', description: 'Name of a saved spot, as list_places shows it.' },
         city: { type: 'string', description: 'City the spot or route is saved under, when the name is not unique.' },
@@ -757,12 +759,15 @@ const itemDate = (i) => [i.startLocal, i.endLocal].map((v) => text(v).slice(0, 1
 const itemTime = (i) => (text(i.startLocal).length > 10 ? text(i.startLocal).slice(11, 16) : '');
 const timedLocal = (date, time) => (time ? `${date}T${time}` : date);
 
+/** A flight or a train: something with two places and two clocks. */
+const isJourney = (type) => type === 'FLIGHT' || type === 'TRAIN';
+
 /** What an item is called: the spot or route it points at if that still exists, else its title. */
 function itemName(db, i) {
   if (i.type === 'SPOT') return (db.Spots.find((s) => s.id === i.spotId) || {}).name || i.title || 'Spot';
   if (i.type === 'ROUTE') return (db.Routes.find((r) => r.id === i.routeId) || {}).name || i.title || 'Route';
   const legs = [i.origin, i.destination].map(text).filter(Boolean).join(' → ');
-  return legs || i.title || 'Flight';
+  return legs || i.title || (i.type === 'TRAIN' ? 'Train' : 'Flight');
 }
 
 /** The app's order within a day: timed first by time, then in the order they were added. */
@@ -783,9 +788,9 @@ function describeItem(db, i) {
     const stops = route ? stopsOf(db, route.id).map((s) => (db.Spots.find((x) => x.id === s.spotId) || {}).name || '?') : [];
     line = `Route: ${name}${route ? ` (${cityName(db, route.cityId)})` : ''}${route && route.completed === 'true' ? ', walked' : ''}` +
       (stops.length ? ` — ${stops.join(' → ')}` : ' — no stops yet');
-  } else if (i.type === 'FLIGHT') {
+  } else if (isJourney(i.type)) {
     const arrives = itemTime({ startLocal: i.endLocal });
-    line = `Flight/train: ${name}${time ? `, ${time}` : ''}${arrives ? ` to ${arrives}` : ''}` +
+    line = `${i.type === 'TRAIN' ? 'Train' : 'Flight'}: ${name}${time ? `, ${time}` : ''}${arrives ? ` to ${arrives}` : ''}` +
       `${i.title && i.title !== name ? ` (${i.title})` : ''}${i.bookingRef ? `, booking ${i.bookingRef}` : ''}`;
   } else {
     const spot = db.Spots.find((s) => s.id === i.spotId);
@@ -981,12 +986,12 @@ async function addToTrip(args, env) {
     if (missing(route)) return toolText(route.startsWith('No ') ? `${route} Make it with create_route.` : route, true);
     if (sameDay.some((i) => i.routeId === route.id)) return toolText(`${route.name} is already on ${dayLabel(date)}.`, true);
     item = newTripItem(now, trip.id, 'ROUTE', timedLocal(date, time), { ...common, title: route.name, routeId: route.id });
-  } else if (kind === 'flight') {
+  } else if (kind === 'flight' || kind === 'train') {
     if (!text(args.origin) || !text(args.destination)) return toolText('A flight or train needs an origin and a destination.', true);
     const endLocal = text(args.arrive) ? readArrival(args.arrive, date) : '';
     if (endLocal === null) return toolText(`"${args.arrive}" is not an arrival time; use HH:mm or yyyy-MM-ddTHH:mm.`, true);
     const zone = suggestedZone(db, trip.id);
-    item = newTripItem(now, trip.id, 'FLIGHT', timedLocal(date, time), {
+    item = newTripItem(now, trip.id, kind.toUpperCase(), timedLocal(date, time), {
       ...common,
       title: text(args.number),
       origin: text(args.origin),
@@ -996,7 +1001,7 @@ async function addToTrip(args, env) {
       endTimeZone: text(args.arrive_zone) || text(args.depart_zone) || zone,
     });
   } else {
-    return toolText(`Unknown kind "${args.kind}". Use spot, route or flight.`, true);
+    return toolText(`Unknown kind "${args.kind}". Use spot, route, flight or train.`, true);
   }
 
   const failed = await pushRows(env, { TripItems: [item] });
@@ -1020,7 +1025,7 @@ async function updateTripItem(args, env) {
   if (args.remove === true) {
     const failed = await pushRows(env, { TripItems: [touchedRow(item.id, now, { deleted: 'true' })] });
     if (failed) return toolText(failed, true);
-    const kept = item.type === 'FLIGHT' ? '' : ` The ${item.type === 'ROUTE' ? 'route' : 'spot'} itself is still saved.`;
+    const kept = isJourney(item.type) ? '' : ` The ${item.type === 'ROUTE' ? 'route' : 'spot'} itself is still saved.`;
     return toolText(`Took ${name} off ${trip.name}.${kept}`);
   }
 
@@ -1044,7 +1049,7 @@ async function updateTripItem(args, env) {
     }
   }
   if (text(args.arrive)) {
-    if (item.type !== 'FLIGHT') return toolText('Only a flight or train has an arrival.', true);
+    if (!isJourney(item.type)) return toolText('Only a flight or train has an arrival.', true);
     const day = (changes.startLocal || item.startLocal || '').slice(0, 10);
     changes.endLocal = readArrival(args.arrive, day);
     if (changes.endLocal === null) return toolText(`"${args.arrive}" is not an arrival time; use HH:mm or yyyy-MM-ddTHH:mm.`, true);

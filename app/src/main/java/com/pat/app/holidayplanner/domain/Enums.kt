@@ -66,11 +66,14 @@ enum class LinkSource {
 }
 
 /**
- * What can sit on a day of a trip. A stay is a spot of type accommodation, and a walk is a route,
- * so three kinds cover it.
+ * What can sit on a day of a trip. A stay is a spot of type accommodation, and a walk is a route.
+ * A flight and a train are both journeys: two places, two clocks, and legs that can follow on.
  */
 enum class TripItemType {
-    FLIGHT, SPOT, ROUTE;
+    FLIGHT, TRAIN, SPOT, ROUTE;
+
+    /** Goes from one place to another, with a departure and an arrival in their own zones. */
+    val isJourney: Boolean get() = this == FLIGHT || this == TRAIN
 
     companion object {
         /**

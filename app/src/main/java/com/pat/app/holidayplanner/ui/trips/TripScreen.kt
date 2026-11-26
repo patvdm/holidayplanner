@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Train
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -168,13 +169,20 @@ fun TripScreen(
                         onShowOnMap = if (day.entries.isEmpty()) null else ({ onShowDayOnMap(day.date) }),
                     )
                 }
-                items(day.entries, key = { it.item.meta.id }) { row ->
-                    TripItemCard(
-                        row = row,
-                        warning = hoursWarning(row, state.stopHours),
-                        onClick = { open(row, onOpenItem, onOpenStop, onOpenRoute) },
-                        onRemove = { viewModel.deleteItem(row.item.meta.id) },
-                    )
+                items(day.lines, key = { it.key }) { line ->
+                    when (line) {
+                        is DayLine.Single -> TripItemCard(
+                            row = line.row,
+                            warning = hoursWarning(line.row, state.stopHours),
+                            onClick = { open(line.row, onOpenItem, onOpenStop, onOpenRoute) },
+                            onRemove = { viewModel.deleteItem(line.row.item.meta.id) },
+                        )
+                        is DayLine.Journey -> JourneyCard(
+                            journey = line,
+                            onOpenLeg = onOpenItem,
+                            onRemoveLeg = viewModel::deleteItem,
+                        )
+                    }
                 }
             }
 
@@ -246,9 +254,9 @@ private fun AddingDialogs(
             date = adding.date,
             onPick = { type ->
                 when (type) {
-                    TripItemType.FLIGHT -> {
+                    TripItemType.FLIGHT, TripItemType.TRAIN -> {
                         onChange(null)
-                        viewModel.addFlight(adding.date, onOpenItem)
+                        viewModel.addJourney(type, adding.date, onOpenItem)
                     }
                     TripItemType.SPOT -> onChange(Adding.Spot(adding.date))
                     TripItemType.ROUTE -> onChange(Adding.Route(adding.date))
@@ -368,7 +376,7 @@ private fun TripItemCard(row: TripItemRow, warning: HoursWarning?, onClick: () -
     ) {
         when (row.item.type) {
             TripItemType.SPOT -> Thumbnail(row.spotImageUrl.orEmpty(), size = 48.dp)
-            TripItemType.FLIGHT -> KindIcon(Icons.Outlined.Flight)
+            TripItemType.FLIGHT, TripItemType.TRAIN -> KindIcon(row.item.type.icon())
             TripItemType.ROUTE -> KindIcon(Icons.Outlined.Route)
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -404,7 +412,7 @@ private fun TripItemCard(row: TripItemRow, warning: HoursWarning?, onClick: () -
 }
 
 @Composable
-private fun KindIcon(icon: ImageVector) {
+internal fun KindIcon(icon: ImageVector) {
     Icon(
         imageVector = icon,
         contentDescription = null,
@@ -414,7 +422,7 @@ private fun KindIcon(icon: ImageVector) {
 }
 
 @Composable
-private fun RemoveMenu(onRemove: () -> Unit) {
+internal fun RemoveMenu(onRemove: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val putKeyboardAway = rememberKeyboardDismiss()
     IconButton(
@@ -478,7 +486,7 @@ private fun subtitle(row: TripItemRow): String? {
     val item = row.item
     return when (item.type) {
         // The legs are the name, so the line under it holds the flight number, the time and how long.
-        TripItemType.FLIGHT -> {
+        TripItemType.FLIGHT, TripItemType.TRAIN -> {
             val elapsed = LocalTimes.elapsed(item.startLocal, item.startTimeZone, item.endLocal, item.endTimeZone)
             listOfNotNull(
                 item.title.takeIf { it.isNotBlank() && row.title != it },
@@ -586,6 +594,9 @@ private fun RoutePickerDialog(
 
 fun TripItemType.label(): Int = when (this) {
     TripItemType.FLIGHT -> R.string.item_flight
+    TripItemType.TRAIN -> R.string.item_train
     TripItemType.SPOT -> R.string.item_spot
     TripItemType.ROUTE -> R.string.item_route
 }
+
+fun TripItemType.icon(): ImageVector = if (this == TripItemType.TRAIN) Icons.Outlined.Train else Icons.Outlined.Flight

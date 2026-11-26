@@ -37,7 +37,7 @@ fun hoursWarning(row: TripItemRow, stopHours: Map<String, List<RouteStopHours>>)
             .map { it.spotName }
             .takeIf { it.isNotEmpty() }
             ?.let { HoursWarning.StopsClosed(date.dayOfWeek, it) }
-        TripItemType.FLIGHT -> null
+        TripItemType.FLIGHT, TripItemType.TRAIN -> null
     }
 }
 

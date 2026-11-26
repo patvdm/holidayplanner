@@ -190,7 +190,7 @@ data class TripItemRow(
         get() = when (item.type) {
             TripItemType.SPOT -> spotName ?: item.title
             TripItemType.ROUTE -> routeName ?: item.title
-            TripItemType.FLIGHT -> listOf(item.origin, item.destination)
+            TripItemType.FLIGHT, TripItemType.TRAIN -> listOf(item.origin, item.destination)
                 .filter { it.isNotBlank() }
                 .joinToString(" \u2192 ")
                 .ifBlank { item.title }

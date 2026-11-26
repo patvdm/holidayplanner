@@ -164,6 +164,8 @@ fun AppNavigation() {
                             // On top of the item, as from a route, so back comes to the item and the trip.
                             onOpenSpot = { nav.push(SpotKey(it)) },
                             onShowSpotOnMap = { nav.push(MapKey(spotId = it)) },
+                            // In place of this leg, so back goes to the trip, which shows them together.
+                            onOpenLeg = { nav.replace(TripItemKey(it)) },
                         )
                     }
                     entry<RouteKey> { key ->

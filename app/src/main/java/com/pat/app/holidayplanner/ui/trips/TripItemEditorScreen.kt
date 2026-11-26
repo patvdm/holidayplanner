@@ -55,6 +55,7 @@ fun TripItemEditorScreen(
     onBack: () -> Unit,
     onOpenSpot: (String) -> Unit,
     onShowSpotOnMap: (String) -> Unit,
+    onOpenLeg: (String) -> Unit,
     viewModel: TripItemViewModel = koinViewModel { parametersOf(itemId) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -104,7 +105,7 @@ fun TripItemEditorScreen(
                 onChange = viewModel::setStart,
             )
             // Only a flight has a second clock; a spot or a route simply belongs to a day.
-            if (item.type == TripItemType.FLIGHT) {
+            if (item.type.isJourney) {
                 DateTimeField(
                     label = stringResource(R.string.item_arrives),
                     local = item.endLocal,
@@ -112,10 +113,14 @@ fun TripItemEditorScreen(
                     onChange = viewModel::setEnd,
                 )
                 HorizontalDivider()
-                TextField(stringResource(R.string.item_origin), item.origin, capitalize = true) { text ->
+                TextField(stringResource(originLabelFor(item.type)), item.origin, capitalize = true) { text ->
                     viewModel.edit { it.copy(origin = text) }
                 }
-                TextField(stringResource(R.string.item_destination), item.destination, capitalize = true) { text ->
+                TextField(
+                    stringResource(destinationLabelFor(item.type)),
+                    item.destination,
+                    capitalize = true,
+                ) { text ->
                     viewModel.edit { it.copy(destination = text) }
                 }
             }
@@ -164,6 +169,16 @@ fun TripItemEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.action_save))
+            }
+            // A change of plane or train: the next leg starts from here, so only the times are left.
+            if (item.type.isJourney) {
+                OutlinedButton(
+                    onClick = { viewModel.addConnectingLeg(onOpenLeg) },
+                    enabled = !state.saving && item.destination.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.item_add_leg))
+                }
             }
         }
     }
@@ -219,11 +234,15 @@ private fun TextField(
 
 private fun titleLabelFor(type: TripItemType): Int = when (type) {
     TripItemType.FLIGHT -> R.string.item_flight_number
+    TripItemType.TRAIN -> R.string.item_train_number
     else -> R.string.label_name
 }
 
-private fun startLabelFor(type: TripItemType): Int = when (type) {
-    TripItemType.FLIGHT -> R.string.item_departs
-    else -> R.string.item_date
-}
+private fun startLabelFor(type: TripItemType): Int = if (type.isJourney) R.string.item_departs else R.string.item_date
+
+private fun originLabelFor(type: TripItemType): Int =
+    if (type == TripItemType.TRAIN) R.string.item_origin_station else R.string.item_origin
+
+private fun destinationLabelFor(type: TripItemType): Int =
+    if (type == TripItemType.TRAIN) R.string.item_destination_station else R.string.item_destination
 

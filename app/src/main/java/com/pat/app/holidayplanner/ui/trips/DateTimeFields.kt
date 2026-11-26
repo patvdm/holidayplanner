@@ -28,7 +28,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pat.app.holidayplanner.R
@@ -36,7 +38,6 @@ import com.pat.app.holidayplanner.domain.LocalTimes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.ZoneOffset
 
 private const val ZONE_LIST_MAX_HEIGHT_DP = 420
@@ -71,9 +72,14 @@ fun DateTimeField(
             OutlinedButton(onClick = { pickingTime = true }, enabled = date != null) {
                 Text(moment?.let { LocalTimes.timeOfDay(local) } ?: stringResource(R.string.trip_pick_time))
             }
-            OutlinedButton(onClick = { pickingZone = true }) {
-                Text(LocalTimes.zoneLabel(zone).ifBlank { stringResource(R.string.trip_pick_zone) })
-            }
+        }
+        // On a line of its own: a zone's name is long, and it is a clock, not a place.
+        OutlinedButton(onClick = { pickingZone = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = ZoneNames.label(zone, date).ifBlank { stringResource(R.string.trip_pick_zone) },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 
@@ -107,6 +113,7 @@ fun DateTimeField(
 
     if (pickingZone) {
         ZonePickerSheet(
+            at = date,
             onPick = {
                 pickingZone = false
                 onChange(local, it)
@@ -169,16 +176,19 @@ private fun TimePickerDialog(
     )
 }
 
-/** Every zone the platform knows, searchable, because a trip can go anywhere. */
+/**
+ * Time zones by name and offset, "Central European Time · UTC+1", with their cities under them.
+ * Searching finds a city, a country, a zone's name or an offset ("+1", "UTC+5:30"); picking a row
+ * found through a city keeps that city's own clock.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ZonePickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+private fun ZonePickerSheet(at: LocalDate?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val zones = remember { ZoneId.getAvailableZoneIds().sorted() }
-    val matches = remember(query, zones) {
-        val needle = query.trim()
-        if (needle.isEmpty()) zones else zones.filter { it.contains(needle, ignoreCase = true) }
+    val choices = remember(at) { ZoneNames.choices(at) }
+    val matches = remember(query, choices) {
+        choices.mapNotNull { choice -> choice.matching(query)?.let { choice to it } }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -192,15 +202,35 @@ private fun ZonePickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
                 .padding(horizontal = 16.dp),
         )
         LazyColumn(modifier = Modifier.heightIn(max = ZONE_LIST_MAX_HEIGHT_DP.dp)) {
-            items(matches, key = { it }) { zone ->
-                Text(
-                    text = zone,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPick(zone) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                )
+            items(matches, key = { (choice, _) -> "${choice.name}|${choice.offsetSeconds}" }) { (choice, places) ->
+                ZoneRow(choice, places, onClick = { onPick(places.first().id) })
             }
         }
+    }
+}
+
+private const val CITIES_SHOWN = 4
+
+@Composable
+private fun ZoneRow(choice: ZoneChoice, places: List<ZonePlace>, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(choice.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(choice.offset, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        val shown = places.take(CITIES_SHOWN).joinToString(", ") { it.city }
+        val more = places.size - CITIES_SHOWN
+        Text(
+            text = if (more > 0) stringResource(R.string.trip_zone_cities_more, shown, more) else shown,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

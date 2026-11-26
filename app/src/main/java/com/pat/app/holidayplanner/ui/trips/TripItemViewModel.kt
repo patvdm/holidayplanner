@@ -101,15 +101,19 @@ class TripItemViewModel(
     init {
         viewModelScope.launch {
             val item = repository.findItem(itemId) ?: return@launch
+            val iso = repository.countryIsoOf(item.tripId)
+            // What the trip already uses, else the clock of the country it is to, else this phone's.
             val zone = item.startTimeZone.ifBlank {
-                repository.suggestedTimeZone(item.tripId).ifBlank { LocalTimes.deviceZone() }
+                repository.suggestedTimeZone(item.tripId)
+                    .ifBlank { ZoneNames.forCountry(iso) }
+                    .ifBlank { LocalTimes.deviceZone() }
             }
             state.value = ItemEditorState(
                 item = item.copy(
                     startTimeZone = zone,
                     endTimeZone = item.endTimeZone.ifBlank { zone },
                 ),
-                countryIso = repository.countryIsoOf(item.tripId),
+                countryIso = iso,
             )
         }
     }
@@ -138,6 +142,13 @@ class TripItemViewModel(
             repository.updateItem(item)
             onSaved()
         }
+    }
+
+    /** Saves this leg and opens the one that follows it, already leaving from where this one lands. */
+    fun addConnectingLeg(onCreated: (String) -> Unit) {
+        val item = state.value.item ?: return
+        state.value = state.value.copy(saving = true)
+        viewModelScope.launch { onCreated(repository.addFollowingLeg(item)) }
     }
 
     fun delete(onDeleted: () -> Unit) {
