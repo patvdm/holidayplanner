@@ -18,7 +18,7 @@ data class CirclesUiState(
     val circles: List<Circle> = emptyList(),
     /** Where a new country or trip goes. */
     val activeId: String = "",
-    /** The circle the tabs show, blank when they show all of them together. */
+    /** The circle the tabs show. */
     val shownId: String = "",
     val busy: Boolean = false,
     /** Why the last thing asked for did not happen, in the backend's or the network's words. */
@@ -26,9 +26,6 @@ data class CirclesUiState(
     /** A fresh invitation, waiting to be handed to Android's share sheet. */
     val invitation: Invitation? = null,
 ) {
-    /** "All circles" is only a choice for someone in more than one. */
-    val canShowAll: Boolean get() = circles.size > 1
-
     /** Someone's only circle cannot be left: it is where their own plans live. */
     val canLeave: Boolean get() = circles.size > 1
 }
@@ -75,10 +72,6 @@ class CirclesViewModel(private val circles: CircleRepository) : ViewModel() {
 
     fun use(circleId: String) {
         viewModelScope.launch { circles.show(circleId) }
-    }
-
-    fun showAll() {
-        viewModelScope.launch { circles.showAll() }
     }
 
     fun invitationHandled() {

@@ -58,10 +58,16 @@ class SessionStore(context: Context) {
      */
     val sharingTo = MutableStateFlow<String?>(null)
 
-    /** The one circle the lists are narrowed to, while the person is still in it; blank shows them all. */
+    /**
+     * The circle the lists show: the one last picked while the person is still in it, else the one
+     * new things go into. Blank only when there are no circles. (Showing every circle at once was
+     * taken out as confusing for newcomers; a phone that had it chosen falls back here.)
+     */
     val viewCircleId: Flow<String> = store.data.map { prefs ->
         val mine = Circles.parse(prefs[KEY_CIRCLES]).map(Circle::id)
-        prefs[KEY_VIEW_CIRCLE]?.takeIf { it in mine }.orEmpty()
+        prefs[KEY_VIEW_CIRCLE]?.takeIf { it in mine }
+            ?: prefs[KEY_ACTIVE_CIRCLE]?.takeIf { it in mine }
+            ?: mine.firstOrNull().orEmpty()
     }
 
     /** The code of an invitation link that opened the app and has not been acted on yet. */
@@ -87,11 +93,6 @@ class SessionStore(context: Context) {
             prefs[KEY_ACTIVE_CIRCLE] = circleId
             prefs[KEY_VIEW_CIRCLE] = circleId
         }
-    }
-
-    /** Shows every circle together. Where new things go stays as it was. */
-    suspend fun showAll() {
-        store.edit { it.remove(KEY_VIEW_CIRCLE) }
     }
 
     suspend fun setPendingJoin(code: String) {

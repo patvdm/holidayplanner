@@ -34,9 +34,9 @@ import org.koin.compose.koinInject
 val LocalOpenCircles = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
- * The title of a tab, with the circle being looked at named under it ("All circles" when it shows
- * them all). Tapping the name opens the Circles screen, where the circle is picked, invited to or
- * renamed. A build without sign-in has no circles and shows the title alone.
+ * The title of a tab, with the circle being looked at named under it. Tapping the name opens the
+ * Circles screen, where the circle is picked, invited to or renamed. A build without sign-in has
+ * no circles and shows the title alone.
  */
 @Composable
 fun TabTitle(title: String, circles: CircleRepository = koinInject()) {
@@ -47,7 +47,7 @@ fun TabTitle(title: String, circles: CircleRepository = koinInject()) {
         return
     }
     val openCircles = LocalOpenCircles.current
-    val current = all.firstOrNull { it.id == shown } ?: all.singleOrNull()
+    val current = all.firstOrNull { it.id == shown } ?: all.first()
 
     Column {
         Text(title, style = MaterialTheme.typography.titleMedium)
@@ -64,7 +64,7 @@ fun TabTitle(title: String, circles: CircleRepository = koinInject()) {
                 tint = MaterialTheme.colorScheme.primary,
             )
             Text(
-                text = current?.name ?: stringResource(R.string.circles_all),
+                text = current.name,
                 modifier = Modifier.padding(start = 6.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,

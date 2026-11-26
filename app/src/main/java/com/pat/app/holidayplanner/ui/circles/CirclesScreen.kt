@@ -150,7 +150,7 @@ fun CirclesScreen(onBack: () -> Unit, viewModel: CirclesViewModel = koinViewMode
     }
 }
 
-/** "All circles" (for someone in more than one) and a card per circle; the radio is what the tabs show. */
+/** A card per circle; the radio is the one the tabs show. */
 @Composable
 private fun CircleChoices(
     state: CirclesUiState,
@@ -158,7 +158,6 @@ private fun CircleChoices(
     onRename: (Circle) -> Unit,
     onLeave: (Circle) -> Unit,
 ) {
-    if (state.canShowAll) AllCirclesCard(selected = state.shownId.isBlank(), onSelect = viewModel::showAll)
     state.circles.forEach { circle ->
         CircleCard(
             circle = circle,
@@ -170,27 +169,6 @@ private fun CircleChoices(
             onRename = { onRename(circle) },
             onLeave = { onLeave(circle) },
         )
-    }
-}
-
-/** Every circle's plans in the tabs at once; new things still go to the selected circle's. */
-@Composable
-private fun AllCirclesCard(selected: Boolean, onSelect: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = selected, onClick = onSelect)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.circles_all), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = stringResource(R.string.circles_all_about),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 

@@ -22,7 +22,7 @@ class CircleRepository(
 
     val circles: Flow<List<Circle>> = session.circles
 
-    /** The one circle the lists are narrowed to; blank when they show every circle together. */
+    /** The circle the lists show; blank only when there are no circles. */
     val shown: Flow<String> = session.viewCircleId
 
     /** Where a new country or trip goes. */
@@ -30,8 +30,6 @@ class CircleRepository(
 
     /** Narrows the lists to [circleId], which also becomes where new things go. */
     suspend fun show(circleId: String) = session.show(circleId)
-
-    suspend fun showAll() = session.showAll()
 
     suspend fun refresh(): Result<Unit> = api.circleCall("circles").map { }
 
