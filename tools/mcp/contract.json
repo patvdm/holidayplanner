@@ -1,5 +1,16 @@
 {
-  "_about": "What the app, the sheet backend and the claude.ai connector must agree on. The app's unit tests (SheetContractTest) and the connector's (contract.test.mjs) both check against this file, so a change on one side that the other has not made fails a test.",
+  "_about": "What the app and the claude.ai connector must agree on, and the columns of every table (once the Google Sheet's tabs, now the Worker database's). The app's unit tests (SheetContractTest) and the connector's (contract.test.mjs) both check against this file, so a change on one side that the other has not made fails a test.",
+  "tables": {
+    "Users": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "name"],
+    "Countries": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "name", "isoCode", "sortKey", "priority", "imageUrl", "imageSource"],
+    "Cities": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "countryId", "name", "googlePlaceId", "lat", "lng", "sortKey", "priority", "imageUrl", "notes", "imageSource"],
+    "Spots": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "parentCityId", "name", "type", "googlePlaceId", "lat", "lng", "address", "mapsUrl", "notes", "status", "sortKey", "priority", "imageUrl", "parentCountryId", "marks", "openingHours", "imageSource"],
+    "Links": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "spotId", "cityId", "countryId", "url", "source", "note"],
+    "Trips": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "name", "countryId", "startDate", "endDate", "notes"],
+    "TripItems": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "tripId", "type", "title", "origin", "destination", "startLocal", "startTimeZone", "endLocal", "endTimeZone", "spotId", "routeId", "bookingRef", "notes"],
+    "Routes": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "cityId", "name", "completed", "notes"],
+    "RouteStops": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy", "syncedAt", "deleted", "circleId", "routeId", "spotId", "sortKey", "onMaps"]
+  },
   "enums": {
     "SpotType": ["POI", "RESTAURANT", "ACCOMMODATION"],
     "Priority": ["HIGH", "NORMAL"],

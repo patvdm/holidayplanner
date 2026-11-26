@@ -3,15 +3,12 @@
 # Copy the lines below into local.properties (the file Android Studio creates next to this one,
 # which already has sdk.dir in it). local.properties is never committed, so these stay on your PC.
 # The values are built into the app, so rebuild after changing any of them.
-#
-# Step-by-step: docs/your-own-copy.md
 
-# --- Required: the backend (guide step 2) ------------------------------------------------------
-# Either the Apps Script web app URL, ending in /exec, or, once the Cloudflare Worker has its
-# database (tools/mcp/README.md), https://holiday-planner.your-name.workers.dev/api
+# --- Required: the backend (tools/mcp/README.md) ----------------------------------------------
+# The Cloudflare Worker's /api, e.g. https://holiday-planner.your-name.workers.dev/api
 SHEETS_URL=
-# The same long random string you saved as the script property SECRET, and as the Worker's
-# SHEETS_SECRET.
+# The Worker's SHEETS_SECRET. Only the tools on this PC (tools/import) use it; a build with
+# sign-in never carries it.
 SHEETS_SECRET=
 
 # --- Sign-in with Google (tools/mcp/README.md, "Signing in and circles") ----------------------
@@ -19,18 +16,14 @@ SHEETS_SECRET=
 # the Worker needs the same value as GOOGLE_CLIENT_ID.
 GOOGLE_CLIENT_ID=
 
-# --- Recommended: Google Maps key, for the map and place search (guide step 4) ------------------
+# --- Recommended: Google Maps key, for the map and place search ---------------------------------
 MAPS_API_KEY=
 
-# --- Optional: Cloudflare Worker, for fast photos and app updates (guide step 5) ----------------
+# --- Photos: the Worker's address (tools/mcp/README.md, "Photos") ------------------------------
 # e.g. https://holiday-planner.your-name.workers.dev  (no slash at the end)
 PHOTOS_URL=
-# The Worker's PHOTO_TOKEN secret.
-PHOTOS_TOKEN=
-# The Worker's RELEASE_TOKEN secret. Only this PC needs it; it is never put in the app.
-RELEASE_TOKEN=
 
-# --- Optional: signing key for release builds (guide step 6) ------------------------------------
+# --- The upload key Play bundles are signed with (README.md, "Releasing") ----------------------
 # Use forward slashes, e.g. C:/Users/you/keys/holidayplanner.jks. Keep it outside this folder.
 RELEASE_KEYSTORE=
 RELEASE_STORE_PASSWORD=

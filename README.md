@@ -1,34 +1,31 @@
 # Holiday Planner
 
-Private Android app for collecting places to see, capturing shared links, and planning trips.
-Backend is a Google Sheet behind an Apps Script web app (see `backend/README.md`).
-
-> **Setting up your own copy?** Follow **[docs/your-own-copy.md](docs/your-own-copy.md)**. It walks
-> through your own sheet, keys and phone, step by step, and keeps your data apart from everyone
-> else's. The rest of this README is reference for working on the code.
+Android app for collecting places to see, capturing shared links, and planning trips, shared
+with friends in Circles. Everyone signs in with Google; the backend is a Cloudflare Worker with a
+D1 database and R2 for photos (`tools/mcp`). The app is handed out through Google Play closed
+testing (`docs/play-closed-testing.md`); friends join by an invitation link, not by a copy of
+their own.
 
 ## Setup
 
 1. Open the project in Android Studio (AGP 9.3, Kotlin 2.2, JDK 21).
-2. Add these keys to `local.properties` (never committed):
+2. Add these keys to `local.properties` (never committed; `local.properties.example` lists them all):
 
    ```properties
-   SHEETS_URL=https://script.google.com/macros/s/XXX/exec
-   SHEETS_SECRET=the-script-property-SECRET
+   SHEETS_URL=https://holiday-planner.<your-subdomain>.workers.dev/api
+   GOOGLE_CLIENT_ID=<the Web OAuth client ID>.apps.googleusercontent.com
    MAPS_API_KEY=
    PHOTOS_URL=https://holiday-planner.<your-subdomain>.workers.dev
-   PHOTOS_TOKEN=the-worker's-PHOTO_TOKEN
+   SHEETS_SECRET=<the Worker's SHEETS_SECRET>
    ```
 
-   `PHOTOS_URL` and `PHOTOS_TOKEN` are optional: with them, photos are stored in Cloudflare R2
-   through the Worker in `tools/mcp` (quick); without them, in Drive through Apps Script (slow).
-   Either way a photo uploads in the background, so adding one never waits.
+   `SHEETS_URL` keeps its old name but is the Worker's `/api`. `SHEETS_SECRET` never goes into a
+   build with sign-in; only the tools on this PC (`tools/import`) use it.
 
    `app/build.gradle.kts` reads them into `BuildConfig` (missing keys become empty strings, so a
-   fresh checkout still builds). The backend URL and secret can also be overridden at runtime in
-   Settings → Advanced.
-3. Deploy the backend: `backend/README.md`.
-4. Set up Google Cloud for autocomplete and the map: see **Google Cloud** below.
+   fresh checkout still builds).
+3. Set up the Worker: `tools/mcp/README.md`.
+4. Set up Google Cloud for sign-in, autocomplete and the map: see **Google Cloud** below.
 
 ## Google Cloud
 
@@ -40,9 +37,11 @@ place sheet opens straight into typing a name, and the map toggle shows nothing 
 - Attach a billing account. A free trial never auto-charges and never auto-upgrades, so nothing can
   be billed until Activate is clicked. The trial expires after 90 days and the project is deleted
   30 days later, taking the key with it.
-- Restrict the key to Android apps (package `com.pat.app.holidayplanner` plus the debug and release
-  SHA-1 fingerprints) and to those two APIs. An Android-restricted key only works from an app
-  signed with that fingerprint, which is why shipping it inside the APK is acceptable.
+- Restrict the key to those two APIs. Restricting it to Android apps as well means listing every
+  SHA-1 the app is signed with: debug, upload, and all three of Google Play's (Play signs with a
+  chain of keys; see `docs/play-closed-testing.md`). Miss one and the map is blank on those phones.
+- Sign-in needs an **Android** OAuth client per signing SHA-1, again all five, beside the Web
+  client whose ID is `GOOGLE_CLIENT_ID`. A missing one makes sign-in bounce straight back.
 - Once the account is paid, cap `AutocompletePlacesRequest per day` and `GetPlaceRequest per day` at
   300 each. The free allowance is 10,000 a month per API; the defaults are 175,000 and 125,000 a
   **day**. Quotas cannot be changed while on the free trial.
@@ -56,46 +55,23 @@ Get the debug fingerprint with:
 
 ## Releasing
 
-There is no CI: releases are built on a PC and handed to the phones, or published to the update
-channel (see **Auto-updating** below, which replaces steps 4 and 5).
+There is no CI. A release is a bundle uploaded to Google Play, which updates the phones itself
+(the app asks Play on every start and offers a restart once an update is downloaded).
 
-1. Create a keystore once, and keep it somewhere safe. Losing it means a new application identity
-   and a manual reinstall on both phones.
-
-   ```bash
-   keytool -genkeypair -v -keystore holidayplanner.jks -alias holidayplanner -keyalg RSA -keysize 4096 -validity 10000
-   ```
-
-2. Point `local.properties` at it:
-
-   ```properties
-   RELEASE_KEYSTORE=D:/path/to/holidayplanner.jks
-   RELEASE_STORE_PASSWORD=...
-   RELEASE_KEY_ALIAS=holidayplanner
-   RELEASE_KEY_PASSWORD=...
-   ```
-
-3. Add that keystore's SHA-1 to the API key restriction, or autocomplete and the map will fail in
-   release builds while working in debug. `.\gradlew.bat :app:signingReport` prints it.
-4. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
-5. Build and install:
+1. The upload keystore is named in `local.properties` (`RELEASE_KEYSTORE`, `RELEASE_STORE_PASSWORD`,
+   `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`). Keep it safe; Play can reset a lost upload key,
+   but it takes days.
+2. Commit: the version number is the commit count.
+3. Build the bundle and upload it in Play Console (Testing → Closed testing → Create new release):
 
    ```bash
-   .\gradlew.bat :app:assembleRelease
+   .\gradlew.bat :app:bundlePlay
    ```
 
-   The APK lands in `app/build/outputs/apk/release/`. Install it by USB with
-   `adb install -r <apk>`, or send the file to the other phone and open it.
+   It lands in `app/build/outputs/bundle/play/app-play.aab`.
 
-Without a keystore the release build is unsigned and will not install; debug builds are unaffected.
-
-### Auto-updating
-
-Phones update themselves from the app's own channel on the Cloudflare Worker, instead of the
-Firebase App Distribution the plan named: no extra accounts, and the Worker was already there for
-photos. Publishing is `python tools/release/publish.py`; setup and how updates arrive are in
-`tools/release/README.md`. The version number is the commit count, so steps 4 and 5 above are
-replaced by committing and running that script.
+Debug builds go straight onto a phone with `installDebug`, but not over a copy from Play: the
+signatures differ, so that phone has to uninstall first (after a sync, so nothing is lost).
 
 ## Build
 
@@ -122,12 +98,13 @@ Single `:app` module, package-by-feature under `com.pat.app.holidayplanner`:
 - `data/` local DB, remote API, sync, repositories, preferences
 - `domain/` pure logic (sort keys, Maps URLs, parsing)
 - `ui/` one package per screen family, plus `navigation/` and `components/`
-- `backend/` the Apps Script source and deploy notes
+- `tools/mcp/` the Cloudflare Worker (backend, photos, invitation pages, claude.ai connector)
+- `tools/import/` adding places from this PC
 
 ## How data moves
 
 Room is the single source of truth and the screens observe it. Only the sync worker talks to the
-sheet. Every local write stamps the row with the current time and user, marks it dirty, and asks for
+backend. Every local write stamps the row with the current time and user, marks it dirty, and asks for
 a sync a few seconds later; a burst of edits collapses into one run.
 
 A sync run pushes every dirty row in batches, then pulls everything the server has stamped since the
@@ -136,7 +113,8 @@ and is newer, the local copy wins and goes out on the next push.
 
 The server clock of the last pull lives in the `sync_state` table rather than in DataStore, so
 dropping the database also drops it. Otherwise a rebuilt database would never ask for the rows it
-just lost. A schema change drops and refills rather than migrating, which is why that matters.
+just lost. Schema changes from version 18 on are real migrations (schemas in `app/schemas`);
+anything older is dropped and refilled from the backend.
 
 ## Ordering
 

@@ -19,11 +19,18 @@ import kotlinx.coroutines.tasks.await
 
 private const val TAG = "PlayUpdates"
 
-/** The build type that goes to Google Play (see app/build.gradle.kts). */
-private const val PLAY_BUILD = "play"
-
 /** Play's update priority (0-5, set when a release is sent) from which the app waits for nobody. */
 private const val URGENT_PRIORITY = 4
+
+/** What one check found. */
+enum class UpdateCheck {
+    UP_TO_DATE,
+    READY,
+    FAILED,
+
+    /** A build from Android Studio, which Play knows nothing about. */
+    NOT_SET_UP,
+}
 
 /** Where a Play update stands, as far as the app shows it. */
 enum class PlayUpdateState {
@@ -41,12 +48,11 @@ enum class PlayUpdateState {
  * Updates for copies installed from Google Play, through Play's own in-app update screens: Play asks
  * "Update?", downloads in the background while the app is used, and the app then offers a restart.
  * A release sent with priority [URGENT_PRIORITY] or more takes over the screen until it is installed.
- *
- * Copies from anywhere else (the app's own update channel, Android Studio) are left to [AppUpdater].
+ * Builds from Android Studio have no updates: Play only updates copies it installed.
  */
 class PlayUpdates(context: Context) {
 
-    val enabled: Boolean = !BuildConfig.DEBUG && BuildConfig.BUILD_TYPE == PLAY_BUILD
+    val enabled: Boolean = !BuildConfig.DEBUG
 
     private val manager by lazy { AppUpdateManagerFactory.create(context) }
     private val state = MutableStateFlow(PlayUpdateState.NONE)

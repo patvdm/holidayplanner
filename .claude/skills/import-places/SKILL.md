@@ -1,16 +1,16 @@
 ---
 name: import-places
-description: Turn a messy list of places (any format: notes, a table, a chat message) into spots in the Holiday Planner backend, via the sheet's Inbox. Use when the user pastes places to add, or asks to add a list to the app.
+description: Turn a messy list of places (any format: notes, a table, a chat message) into spots in the Holiday Planner backend, via the Worker's inbox. Use when the user pastes places to add, or asks to add a list to the app.
 ---
 
 # Import places into the Holiday Planner backend
 
-The backend is a Google Sheet with an `Inbox` tab. Anything written there in plain words is turned
-into countries, cities and spots by `importInbox()` in `backend/Code.gs`, which geocodes each row
-with Google, settles the country from the result, files the spot under an existing city or a new
-one, and writes `done`, `exists` or a failure reason back into the row's `result` column.
+The backend is the Cloudflare Worker in `tools/mcp/worker.js`. Its `inbox` action takes places in
+plain words and turns them into countries, cities and spots: it geocodes each one with Google,
+settles the country from the result, files the spot under an existing city or a new one, and
+answers `done`, `exists` or a failure reason per place. Everything goes into the home circle.
 
-From this repo the Inbox is fed through the API with `tools/import/inbox.py`.
+From this repo the inbox is fed with `tools/import/inbox.py`, 20 places per call.
 
 ## Steps
 
@@ -40,7 +40,6 @@ From this repo the Inbox is fed through the API with `tools/import/inbox.py`.
 
 ## Notes
 
-- `python tools/import/backend.py` prints everything currently in the sheet, for checking what
+- `python tools/import/backend.py` prints everything currently in the backend, for checking what
   exists before adding (cities are matched by name within a country, case-insensitively).
-- Keep a single run under about 150 rows; Apps Script has a six-minute limit and geocodes each row.
 - Trips and routes are not imported this way; they are made in the app.

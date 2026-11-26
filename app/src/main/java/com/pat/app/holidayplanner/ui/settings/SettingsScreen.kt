@@ -34,7 +34,6 @@ import com.pat.app.holidayplanner.data.prefs.signInEnabled
 import com.pat.app.holidayplanner.data.prefs.AppPreferences
 import com.pat.app.holidayplanner.data.sync.SyncStatus
 import com.pat.app.holidayplanner.domain.ThemeMode
-import com.pat.app.holidayplanner.data.update.AppUpdater
 import com.pat.app.holidayplanner.data.update.PlayUpdateState
 import com.pat.app.holidayplanner.data.update.PlayUpdates
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -189,12 +188,9 @@ private fun SectionTitle(text: String) {
 private fun formatTimestamp(epochMillis: Long): String =
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(timestampFormat)
 
-/**
- * Checks for a new version now, downloading it even on mobile data since it was asked for. A
- * version found this way is offered by the same prompt the background check uses.
- */
+/** Asks Google Play for a new version now, and lets Play offer it even after an earlier "not now". */
 @Composable
-private fun UpdateCheckRow(updater: AppUpdater = koinInject(), play: PlayUpdates = koinInject()) {
+private fun UpdateCheckRow(play: PlayUpdates = koinInject()) {
     var checking by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<UpdateCheck?>(null) }
     val scope = rememberCoroutineScope()
@@ -205,12 +201,7 @@ private fun UpdateCheckRow(updater: AppUpdater = koinInject(), play: PlayUpdates
         onClick = {
             checking = true
             scope.launch {
-                outcome = if (play.enabled) {
-                    // Asked for, so Play offers it again even after an earlier "not now".
-                    play.check().also { if (play.status.value == PlayUpdateState.AVAILABLE) play.start(launcher) }
-                } else {
-                    updater.check(allowDownload = true)
-                }
+                outcome = play.check().also { if (play.status.value == PlayUpdateState.AVAILABLE) play.start(launcher) }
                 checking = false
             }
         },
@@ -222,9 +213,8 @@ private fun UpdateCheckRow(updater: AppUpdater = koinInject(), play: PlayUpdates
             text = stringResource(
                 when (it) {
                     UpdateCheck.UP_TO_DATE -> R.string.update_up_to_date
-                    UpdateCheck.READY -> if (play.enabled) R.string.update_found_play else R.string.update_found
-                    UpdateCheck.WAITING, UpdateCheck.FAILED ->
-                        if (play.enabled) R.string.update_failed_play else R.string.update_failed
+                    UpdateCheck.READY -> R.string.update_found_play
+                    UpdateCheck.FAILED -> R.string.update_failed_play
                     UpdateCheck.NOT_SET_UP -> R.string.update_not_set_up
                 },
             ),

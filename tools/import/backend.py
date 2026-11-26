@@ -27,8 +27,7 @@ ANSWERS = {"pull": "changes", "push": "accepted", "inbox": "results", "image": "
 def call(body, attempts=3):
     """Calls the backend and insists on an answer to the call actually made.
 
-    Apps Script redirects each POST to a single-use URL, and asking twice in quick succession can
-    hand back the previous call's body; a pull answered by a push reads as an empty database.
+    A habit from the Apps Script days, when a reply could belong to the previous call; cheap to keep.
     """
     expected = ANSWERS.get(body.get("action"))
     last = None
@@ -43,8 +42,7 @@ def call(body, attempts=3):
 
 
 def call_once(body):
-    """One request. Apps Script answers with a redirect that needs the cookies it set, so curl
-    keeps a jar, and a fresh one each time: a stale jar gets a Google sign-in page instead."""
+    """One request. The cookie jar and -L are left from the Apps Script days and do no harm."""
     JAR.unlink(missing_ok=True)
     url, secret = secrets()
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:

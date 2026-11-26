@@ -56,12 +56,12 @@ priority." Claude answers `done`, and the app shows the spot after its next sync
 ## The database (the app's backend)
 
 The Worker keeps everything the app syncs in a Cloudflare D1 database and answers the phones at
-`/api`, with the same ping / pull / push contract the Google Sheet's Apps Script had. A sync
-takes a fraction of a second instead of several, there are no columns to add by hand when the
-app gains a field, and the connector's tools read the database directly. D1's free tier (5 GB,
+`/api`, with the ping / pull / push contract the Google Sheet's Apps Script once had. A sync
+takes a fraction of a second, there are no columns to add by hand when the app gains a field,
+and the connector's tools read the database directly. D1's free tier (5 GB,
 five million rows read a day) is far more than this needs.
 
-Moving over from the sheet, once:
+Setting it up:
 
 1. **Database.** In Cloudflare: *Storage & databases → D1 SQL database → Create*, name it
    `holiday-planner`. Nothing else to do there; the Worker makes its own tables.
@@ -79,18 +79,11 @@ Moving over from the sheet, once:
    ```bash
    curl https://holiday-planner.<your-subdomain>.workers.dev/api
    ```
-6. **Copy the data.** With `SHEETS_URL` in `local.properties` still pointing at the sheet:
-   ```bash
-   node tools/import/migrate-to-worker.mjs https://holiday-planner.<your-subdomain>.workers.dev
-   ```
-   It copies every row, checks that each one arrived, and changes nothing in the sheet. Let both
-   phones sync first, so nothing is still waiting on a phone.
-7. **Point the app at it.** In `local.properties` change `SHEETS_URL` to
-   `https://holiday-planner.<your-subdomain>.workers.dev/api`, rebuild and install. To try it on
-   one phone first without a rebuild, put that address in *Settings → Advanced* instead.
+6. **Point the app at it.** In `local.properties` set `SHEETS_URL` to
+   `https://holiday-planner.<your-subdomain>.workers.dev/api` and rebuild.
 
-From then on the sheet is only an old copy. A phone still on an older build keeps writing to the
-sheet, and those changes do not reach the Worker, so move every phone over together.
+The Google Sheet the app used before the Worker (until 2026-11-20) is kept only as a copy of the
+data from then; nothing reads or writes it any more, and its script has been removed.
 
 What the Worker adds on top of the sheet's contract:
 
@@ -123,27 +116,19 @@ members. Someone sees and changes only the circles they are in.
 - **The shared password** still works, for the import tools, the connector and builds of the app
   from before sign-in. It reaches the `home` circle only.
 
-## Photos (optional, makes photo uploads much faster)
+## Photos
 
-The same Worker can store the app's photos in Cloudflare R2 instead of Drive. Uploads skip the
-Apps Script cold start, its redirect and the Drive calls, and the picture goes up as plain bytes.
-Photos already in Drive keep working; only new ones go to R2. R2's free tier is 10 GB.
+The same Worker stores the app's photos in Cloudflare R2. R2's free tier is 10 GB.
 
 1. **Bucket.** In Cloudflare: *Storage & databases → R2 Object Storage → Create bucket*, name it
    `holiday-planner-photos`. (R2 asks for a payment method once, even on the free tier.) Leave
    Public Access disabled: the Worker serves the photos.
 2. **Binding.** In the Worker: *Settings → Bindings → Add → R2 bucket*, variable name `PHOTOS`,
    bucket `holiday-planner-photos`.
-3. **Secret.** *Settings → Variables and Secrets → Add*, type **Secret**, `PHOTO_TOKEN`: another
-   long random string (not the same as `ACCESS_TOKEN`).
-4. **Code.** Paste the current `worker.js` over the old one and deploy.
-5. **App.** In `local.properties`:
-   ```properties
-   PHOTOS_URL=https://holiday-planner.<your-subdomain>.workers.dev
-   PHOTOS_TOKEN=<the PHOTO_TOKEN value>
-   ```
-   and rebuild. A phone built without these still uploads to Drive, and either phone shows photos
-   from both places.
+3. **Code.** Paste the current `worker.js` over the old one and deploy.
+4. **App.** In `local.properties`, `PHOTOS_URL=https://holiday-planner.<your-subdomain>.workers.dev`,
+   and rebuild. Phones upload with their sign-in session; anyone can view a photo whose address
+   they have, and the addresses are random.
 
 Check: `curl -i https://holiday-planner.<your-subdomain>.workers.dev/photos/nothing` answers 404.
 A 500 saying "No PHOTOS bucket bound" means step 2 is missing.
@@ -158,12 +143,11 @@ A 500 saying "No PHOTOS bucket bound" means step 2 is missing.
 
 ## Keeping it in step with the app
 
-`contract.json` holds what the app, the sheet and this worker must agree on: the values a spot,
-priority, status and trip item can take, and the sort keys handed out after a given key.
-`contract.test.mjs` checks this worker against it and against the columns in `backend/Code.gs`;
-the app's `SheetContractTest` checks the app against the same file and the same `Code.gs`. Both run
+`contract.json` holds what the app and this worker must agree on: the columns of every table, the
+values a spot, priority, status and trip item can take, and the sort keys handed out after a given
+key. `contract.test.mjs` checks this worker against it; the app's `SheetContractTest` checks the
+app against the same file. Both run
 with the app's unit tests (`:app:testDebugUnitTest`, which skips the worker's half where Node is
 missing), or on their own with `node --test tools/mcp/contract.test.mjs`.
 
-So when a column or a value changes, change `Code.gs`, the app and this worker together, and update
-`contract.json` if a value list or the sort keys moved. Whichever side was missed fails its test.
+So when a column or a value changes, change `contract.json`, the app and this worker together. Whichever side was missed fails its test.

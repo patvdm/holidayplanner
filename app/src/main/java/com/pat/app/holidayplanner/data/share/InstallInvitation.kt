@@ -42,7 +42,7 @@ class InstallInvitation(private val context: Context, private val session: Sessi
                 val result = when (code) {
                     InstallReferrerResponse.OK ->
                         runCatching { client.installReferrer.installReferrer.orEmpty() }.getOrNull()
-                    // Not installed from Play (adb, the update channel), or a Play too old to say.
+                    // Not installed from Play (adb, Android Studio), or a Play too old to say.
                     InstallReferrerResponse.FEATURE_NOT_SUPPORTED, InstallReferrerResponse.DEVELOPER_ERROR -> ""
                     else -> null
                 }

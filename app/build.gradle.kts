@@ -57,12 +57,6 @@ android {
         buildConfigField("String", "MAPS_API_KEY", javaString(secret("MAPS_API_KEY")))
         // The Cloudflare Worker that stores photos (tools/mcp). Blank falls back to Drive via Apps Script.
         buildConfigField("String", "PHOTOS_URL", javaString(secret("PHOTOS_URL")))
-        // Like the password, a build with sign-in has no use for the shared photo token.
-        buildConfigField(
-            "String",
-            "PHOTOS_TOKEN",
-            javaString(if (googleClientId.isBlank()) secret("PHOTOS_TOKEN") else ""),
-        )
         manifestPlaceholders["MAPS_API_KEY"] = secret("MAPS_API_KEY")
         // Invitation links are addresses on the backend, which the app offers to open itself.
         manifestPlaceholders["BACKEND_HOST"] =
@@ -90,8 +84,7 @@ android {
                 enable = false
             }
         }
-        // For Google Play: the release, without the app's own update channel and the permission to
-        // install packages that it needs, which Play allows no app it distributes to use.
+        // For Google Play, the same as the release; kept so the command stays the same:
         // `.\gradlew.bat :app:bundlePlay` makes app/build/outputs/bundle/play/app-play.aab.
         create("play") {
             initWith(getByName("release"))
@@ -142,7 +135,7 @@ tasks.named("preBuild") {
 // The claude.ai connector (tools/mcp) checks itself against the same contract as the app's
 // SheetContractTest, so the unit tests cover both sides. Skipped where Node is not installed.
 val connectorContractTest = tasks.register<Exec>("connectorContractTest") {
-    description = "Checks the claude.ai connector against tools/mcp/contract.json and backend/Code.gs."
+    description = "Checks the claude.ai connector against tools/mcp/contract.json."
     workingDir = rootDir
     commandLine("node", "--test", "tools/mcp/contract.test.mjs", "tools/mcp/backend.test.mjs")
     onlyIf("Node is installed") {

@@ -25,7 +25,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * What the app, the sheet and the claude.ai connector must agree on, from the app's side. The
+ * What the app and the claude.ai connector must agree on, from the app's side. The
  * connector checks the same tools/mcp/contract.json from its side (contract.test.mjs).
  *
  * Unit tests run from the app module's folder, hence the paths up one level.
@@ -34,18 +34,11 @@ class SheetContractTest {
 
     private val contract = Json.parseToJsonElement(File("../tools/mcp/contract.json").readText()).jsonObject
 
-    /** The sheet's columns per tab, read out of backend/Code.gs. */
-    private val schema: Map<String, List<String>> by lazy {
-        val source = File("../backend/Code.gs").readText()
-        fun section(pattern: String) = Regex(pattern, RegexOption.DOT_MATCHES_ALL).find(source)!!.groupValues[1]
-        val common = quoted(section("""var COMMON_COLUMNS = \[(.*?)];"""))
-        val block = section("""var SCHEMA = \{(.*?)\n};""")
-        Regex("""(\w+): COMMON_COLUMNS\.concat\(\[(.*?)]\)""", RegexOption.DOT_MATCHES_ALL).findAll(block)
-            .associate { it.groupValues[1] to common + quoted(it.groupValues[2]) }
-    }
-
-    private fun quoted(list: String): List<String> =
-        Regex("""'([^']*)'""").findAll(list).map { it.groupValues[1] }.toList()
+    /** The columns of every table, as contract.json lists them. */
+    private val schema: Map<String, List<String>> =
+        contract.getValue("tables").jsonObject.mapValues { (_, columns) ->
+            columns.jsonArray.map { it.jsonPrimitive.content }
+        }
 
     private val meta = SyncMeta.created("id", 1, "u")
 
@@ -70,7 +63,7 @@ class SheetContractTest {
     )
 
     @Test
-    fun `the app writes exactly the columns the sheet has`() {
+    fun `the app writes exactly the columns the tables have`() {
         assertEquals(schema.keys, written.keys)
         written.forEach { (table, row) ->
             // syncedAt is the server's to write; the app never sends it.

@@ -196,23 +196,19 @@
     <string name="theme_system">Match phone</string>
 
     <string name="update_title">Update ready</string>
-    <string name="update_message">Version %1$s is downloaded. Installing closes the app for a moment; open it again afterwards.</string>
-    <string name="update_install">Install</string>
     <string name="update_later">Later</string>
     <string name="update_unsent_title">Changes not sent yet</string>
     <plurals name="update_unsent_message">
         <item quantity="one">%1$d change has not reached the sheet yet, probably for want of a connection. If this update changes how the app stores things, it would be lost. Install anyway, or wait until you are online?</item>
         <item quantity="other">%1$d changes have not reached the sheet yet, probably for want of a connection. If this update changes how the app stores things, they would be lost. Install anyway, or wait until you are online?</item>
     </plurals>
-    <string name="update_install_anyway">Install anyway</string>
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking…</string>
     <string name="update_up_to_date">This is the latest version.</string>
-    <string name="update_found">A new version is ready to install.</string>
-    <string name="update_failed">Could not reach the update server. Try again in a moment.</string>
     <string name="update_not_set_up">Updates are not set up for this build.</string>
     <string name="update_play_message">The new version is downloaded. Restart the app to finish updating; it takes a moment.</string>
     <string name="update_restart">Restart</string>
+    <string name="update_restart_anyway">Restart anyway</string>
     <string name="update_found_play">A new version is available from Google Play.</string>
     <string name="update_failed_play">Could not reach Google Play. Try again in a moment.</string>
     <string name="share_photo_failed_title">Could not save the photo</string>

@@ -499,7 +499,7 @@ function fakeBucket() {
   };
 }
 
-test('photos and updates take a session or the old photo token, and nothing else', async () => {
+test('photos take a session and nothing else, not even the old photo token', async () => {
   const bucket = fakeBucket();
   const { signIn, sandbox, env } = start({ PHOTOS: bucket, PHOTO_TOKEN: 'photo-token' });
   const anna = await signIn(ANNA);
@@ -515,17 +515,15 @@ test('photos and updates take a session or the old photo token, and nothing else
   assert.equal((await send('/photos', 'PUT', 'Session not-a-session', picture)).status, 401);
   const stored = JSON.parse((await send('/photos', 'PUT', `Session ${anna.answer.session}`, picture)).text);
   assert.match(stored.fileId, /\.jpg$/);
-  assert.equal((await send('/photos', 'PUT', 'Bearer photo-token', picture)).status, 200);
+  assert.equal((await send('/photos', 'PUT', 'Bearer photo-token', picture)).status, 401);
   assert.equal((await send(`/photos/${stored.fileId}`, 'GET', null)).status, 200);
 
-  await bucket.put('app/latest.json', new TextEncoder().encode('{"versionCode":5}'));
-  assert.equal((await send('/app/latest', 'GET', null)).status, 401);
-  assert.equal((await send('/app/latest', 'GET', `Session ${anna.answer.session}`)).status, 200);
+  // The app's own update channel is gone; Google Play updates the app.
+  assert.equal((await send('/app/latest', 'GET', `Session ${anna.answer.session}`)).status, 404);
 
   // Once signed out, the session opens nothing.
   await anna({ action: 'signout' });
   assert.equal((await send(`/photos/${stored.fileId}`, 'DELETE', `Session ${anna.answer.session}`)).status, 401);
-  assert.equal((await send('/app/latest', 'GET', `Session ${anna.answer.session}`)).status, 401);
 });
 
 test('circle calls need a signed-in person, and the connector keeps to the home circle', async () => {

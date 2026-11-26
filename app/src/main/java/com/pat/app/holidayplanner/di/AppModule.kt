@@ -19,11 +19,8 @@ import com.pat.app.holidayplanner.data.share.ShareTargets
 import com.pat.app.holidayplanner.ui.circles.CirclesViewModel
 import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.image.PhotoQueue
-import com.pat.app.holidayplanner.data.update.AppUpdater
 import com.pat.app.holidayplanner.data.update.PlayUpdates
 import com.pat.app.holidayplanner.data.repo.Authors
-import com.pat.app.holidayplanner.data.update.UpdateScheduler
-import com.pat.app.holidayplanner.data.update.UpdateServer
 import com.pat.app.holidayplanner.data.image.PhotoScaler
 import com.pat.app.holidayplanner.data.remote.HttpLinkResolver
 import com.pat.app.holidayplanner.data.remote.CloudflarePhotos
@@ -130,11 +127,8 @@ val appModule = module {
     single<ImageStore> { RoutedImageStore(get<CloudflarePhotos>(), get<SheetsApi>()) }
     single { PhotoScaler(androidContext()) }
     single { PhotoQueue(androidContext(), get()) }
-    single { UpdateServer(get()) }
-    single { AppUpdater(androidContext(), get()) }
     single { PlayUpdates(androidContext()) }
     single { Authors(get(), get()) }
-    single { UpdateScheduler(androidContext()) }
     single { syncTables(get()) }
     single { SyncRepository(get(), get(), get(), get(), get(), get()) }
     single { SyncStatusRepository(get(), get(), get()) }

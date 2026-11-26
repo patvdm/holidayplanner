@@ -1,7 +1,7 @@
 # Getting the app to friends through Google Play closed testing
 
-Friends install from Google Play and get updates from Play. You and your wife can stay on the
-app's own update channel (`tools/release/publish.py`), or move to Play too (see the end).
+Everyone installs from Google Play and gets updates from Play; the app has no update channel of
+its own any more.
 
 A friend's whole journey, once this is set up: you send an invitation from **Settings → Circles →
 Invite**, they open the link, and the page walks them through three taps (join the testers group,
@@ -64,7 +64,7 @@ Then the **Dashboard**'s "Set up your app" list. What to answer:
 ## 3. The first upload
 
 1. On the PC: `.\gradlew.bat :app:bundlePlay` (or ask Claude), which makes
-   `app/build/outputs/bundle/play/app-play.aab`. This build has no update channel of its own.
+   `app/build/outputs/bundle/play/app-play.aab`.
 2. Play Console → **Test and release → Testing → Closed testing** → the **Alpha** track (or
    **Create track**) → **Testers** tab → **Google Groups** → add
    `holiday-planner-testers@googlegroups.com` → **Save**.
@@ -107,9 +107,27 @@ is out, Play shows a small "Update?" sheet, downloads it in the background, and 
 **Restart**. Someone who taps "No thanks" is asked again the next time the app starts, or can use
 **Settings → Check for updates**.
 
-## You and your wife on Play too (optional)
+## Moving a phone over from an older copy
 
-The Play copy is signed by Google, so it cannot update the one installed from the update channel:
-moving over means uninstalling once. Let the app sync first (everything lives on the Worker), then
-uninstall, join the testers group and install from Play like a friend, and sign in again. After
-that, Play updates you; the update channel is then only for builds you try before releasing.
+A copy installed any other way (an APK, Android Studio) is signed differently, so Play cannot
+update it: moving over means uninstalling once. Let the app sync first (everything lives on the
+Worker), then uninstall, join the testers group and install from Play like a friend, and sign in
+again.
+
+## Play's signing keys
+
+Play signs the app with a chain of three keys, and a phone uses the newest one its Android
+version understands. The one Play Console shows is only one of them. All three are needed in three
+places: an Android OAuth client per SHA-1 (or sign-in bounces back), the Maps key if it is
+restricted to Android apps (or the map is blank), and the Worker's `APP_FINGERPRINTS` (or
+invitation links open the browser instead of the app).
+
+| | SHA-256 | SHA-1 |
+|---|---|---|
+| Newest (phones on recent Android) | `1B:C7:AF:8C:3F:30:03:07:1F:D3:37:9E:91:BB:48:E6:EB:AE:51:A3:AA:24:8B:5D:1B:AB:3C:FB:EB:7B:9C:CD` | `25:9F:71:A2:F1:AC:C0:DB:8F:4C:5F:E6:16:DF:35:4D:C7:74:F3:60` |
+| Shown in Play Console | `E0:4E:ED:2D:72:95:CD:7A:5D:0D:09:BC:A3:B5:8E:8D:7C:5E:64:8F:89:7F:F7:6B:23:AC:17:C8:D7:C7:68:A3` | `F5:2E:47:09:E3:F6:B9:D5:7A:ED:10:D2:C8:7F:51:69:E0:12:03:83` |
+| Oldest (older Android) | `F0:E8:A0:AB:F1:39:8D:82:6E:15:CB:BB:90:FB:D1:C0:F2:2D:97:B3:49:84:C7:C8:F3:60:5D:78:F0:A8:C8:00` | `F1:9B:C0:2D:B9:EC:52:D5:C9:BD:99:54:67:DD:1F:B5:36:9B:E1:43` |
+
+To read them from an installed copy: `adb shell pm path com.pat.app.holidayplanner`, pull that
+`base.apk`, and list every certificate in its signing block (`apksigner verify --print-certs` only
+shows the oldest).
