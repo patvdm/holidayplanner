@@ -7,21 +7,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,19 +24,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pat.app.holidayplanner.R
 import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.repo.CircleRepository
-import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
+/** Opens the Circles screen; handed down by the navigation, a no-op in previews and tests. */
+val LocalOpenCircles = staticCompositionLocalOf<() -> Unit> { {} }
+
 /**
- * The title of a tab, with the circle being looked at named under it. Tapping the name switches to
- * another circle, or to all of them together; picking a circle also makes it where new things go.
- * Someone in a single circle sees its name and has nothing to switch; a build without sign-in has
- * no circles and shows the title alone.
+ * The title of a tab, with the circle being looked at named under it ("All circles" when it shows
+ * them all). Tapping the name opens the Circles screen, where the circle is picked, invited to or
+ * renamed. A build without sign-in has no circles and shows the title alone.
  */
 @Composable
 fun TabTitle(title: String, circles: CircleRepository = koinInject()) {
@@ -52,9 +46,7 @@ fun TabTitle(title: String, circles: CircleRepository = koinInject()) {
         Text(title)
         return
     }
-    val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
-    val canSwitch = all.size > 1
+    val openCircles = LocalOpenCircles.current
     val current = all.firstOrNull { it.id == shown } ?: all.singleOrNull()
 
     Column {
@@ -62,11 +54,7 @@ fun TabTitle(title: String, circles: CircleRepository = koinInject()) {
         Row(
             modifier = Modifier
                 .clip(MaterialTheme.shapes.small)
-                .clickable(
-                    enabled = canSwitch,
-                    onClickLabel = stringResource(R.string.circles_switch),
-                    role = Role.DropdownList,
-                ) { open = true },
+                .clickable(onClickLabel = stringResource(R.string.circles_title), role = Role.Button) { openCircles() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -83,34 +71,12 @@ fun TabTitle(title: String, circles: CircleRepository = koinInject()) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (canSwitch) {
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-        // Not focusable: a focusable menu handing focus back is what used to flash the keyboard.
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            properties = PopupProperties(focusable = false),
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.circles_all)) },
-                leadingIcon = { if (shown.isEmpty()) Icon(Icons.Filled.Check, contentDescription = null) },
-                onClick = {
-                    open = false
-                    scope.launch { circles.showAll() }
-                },
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
             )
-            all.forEach { circle ->
-                DropdownMenuItem(
-                    text = { Text(circle.name) },
-                    leadingIcon = { if (shown == circle.id) Icon(Icons.Filled.Check, contentDescription = null) },
-                    onClick = {
-                        open = false
-                        scope.launch { circles.show(circle.id) }
-                    },
-                )
-            }
         }
     }
 }

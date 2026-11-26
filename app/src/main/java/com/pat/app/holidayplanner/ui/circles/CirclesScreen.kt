@@ -85,17 +85,12 @@ fun CirclesScreen(onBack: () -> Unit, viewModel: CirclesViewModel = koinViewMode
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            state.circles.forEach { circle ->
-                CircleCard(
-                    circle = circle,
-                    active = circle.id == state.activeId,
-                    canLeave = state.canLeave,
-                    onUse = { viewModel.use(circle.id) },
-                    onInvite = { viewModel.invite(circle) },
-                    onRename = { asking = Asking.Rename(circle) },
-                    onLeave = { asking = Asking.Leave(circle) },
-                )
-            }
+            CircleChoices(
+                state = state,
+                viewModel = viewModel,
+                onRename = { asking = Asking.Rename(it) },
+                onLeave = { asking = Asking.Leave(it) },
+            )
             Button(onClick = { asking = Asking.NewCircle }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.circles_new))
             }
@@ -155,9 +150,54 @@ fun CirclesScreen(onBack: () -> Unit, viewModel: CirclesViewModel = koinViewMode
     }
 }
 
+/** "All circles" (for someone in more than one) and a card per circle; the radio is what the tabs show. */
+@Composable
+private fun CircleChoices(
+    state: CirclesUiState,
+    viewModel: CirclesViewModel,
+    onRename: (Circle) -> Unit,
+    onLeave: (Circle) -> Unit,
+) {
+    if (state.canShowAll) AllCirclesCard(selected = state.shownId.isBlank(), onSelect = viewModel::showAll)
+    state.circles.forEach { circle ->
+        CircleCard(
+            circle = circle,
+            shown = circle.id == state.shownId || state.circles.size == 1,
+            active = circle.id == state.activeId,
+            canLeave = state.canLeave,
+            onUse = { viewModel.use(circle.id) },
+            onInvite = { viewModel.invite(circle) },
+            onRename = { onRename(circle) },
+            onLeave = { onLeave(circle) },
+        )
+    }
+}
+
+/** Every circle's plans in the tabs at once; new things still go to the selected circle's. */
+@Composable
+private fun AllCirclesCard(selected: Boolean, onSelect: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selected, onClick = onSelect)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.circles_all), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = stringResource(R.string.circles_all_about),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CircleCard(
     circle: Circle,
+    shown: Boolean,
     active: Boolean,
     canLeave: Boolean,
     onUse: () -> Unit,
@@ -168,7 +208,7 @@ private fun CircleCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = active, onClick = onUse)
+                RadioButton(selected = shown, onClick = onUse)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(circle.name, style = MaterialTheme.typography.titleMedium)
                     val names = circle.members.map { member ->

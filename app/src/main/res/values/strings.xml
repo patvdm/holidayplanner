@@ -151,7 +151,7 @@
     <string name="onboarding_name_label">Your name</string>
     <string name="onboarding_continue">Continue</string>
     <string name="circles_title">Circles</string>
-    <string name="circles_intro">A circle is a shared space: everyone in it sees and edits the same plans. The selected one is where new countries and trips go.</string>
+    <string name="circles_intro">A circle is a shared space: everyone in it sees and edits the same plans. Pick one to see its plans; new countries and trips go to the last one picked.</string>
     <string name="circles_failed">That didn\'t work: %1$s</string>
     <string name="circles_new">New circle</string>
     <string name="circles_join">Join with a code</string>
@@ -166,8 +166,8 @@
     <string name="circles_active">New things go here</string>
     <string name="circles_invite">Invite</string>
     <string name="circles_invite_text">Join my circle “%1$s” in Holiday Planner: %2$s</string>
-    <string name="circles_switch">Switch circle</string>
     <string name="circles_all">All circles</string>
+    <string name="circles_all_about">See every circle\'s plans together.</string>
     <string name="circles_joined">You joined %1$s</string>
     <string name="circles_join_failed">Couldn\'t join: %1$s</string>
     <string name="settings_circles_about">Share plans with others, or keep some to yourself.</string>

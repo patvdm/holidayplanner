@@ -18,12 +18,17 @@ data class CirclesUiState(
     val circles: List<Circle> = emptyList(),
     /** Where a new country or trip goes. */
     val activeId: String = "",
+    /** The circle the tabs show, blank when they show all of them together. */
+    val shownId: String = "",
     val busy: Boolean = false,
     /** Why the last thing asked for did not happen, in the backend's or the network's words. */
     val error: String? = null,
     /** A fresh invitation, waiting to be handed to Android's share sheet. */
     val invitation: Invitation? = null,
 ) {
+    /** "All circles" is only a choice for someone in more than one. */
+    val canShowAll: Boolean get() = circles.size > 1
+
     /** Someone's only circle cannot be left: it is where their own plans live. */
     val canLeave: Boolean get() = circles.size > 1
 }
@@ -36,8 +41,21 @@ class CirclesViewModel(private val circles: CircleRepository) : ViewModel() {
     private val invitation = MutableStateFlow<Invitation?>(null)
 
     val uiState: StateFlow<CirclesUiState> =
-        combine(circles.circles, circles.active, busy, error, invitation) { all, active, isBusy, problem, invite ->
-            CirclesUiState(circles = all, activeId = active, busy = isBusy, error = problem, invitation = invite)
+        combine(
+            circles.circles,
+            combine(circles.active, circles.shown, ::Pair),
+            busy,
+            error,
+            invitation,
+        ) { all, (active, shown), isBusy, problem, invite ->
+            CirclesUiState(
+                circles = all,
+                activeId = active,
+                shownId = shown,
+                busy = isBusy,
+                error = problem,
+                invitation = invite,
+            )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CirclesUiState())
 
     init {
@@ -57,6 +75,10 @@ class CirclesViewModel(private val circles: CircleRepository) : ViewModel() {
 
     fun use(circleId: String) {
         viewModelScope.launch { circles.show(circleId) }
+    }
+
+    fun showAll() {
+        viewModelScope.launch { circles.showAll() }
     }
 
     fun invitationHandled() {
