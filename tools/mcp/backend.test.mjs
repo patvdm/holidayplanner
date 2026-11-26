@@ -483,6 +483,19 @@ test('an invitation page walks a newcomer through the Play test, and the install
   assert.ok(!simple.includes('<b>Bold'), 'the circle name is escaped');
 });
 
+test('the app on its own has a page too, with no circle attached', async () => {
+  const group = 'https://groups.google.com/g/holiday-testers';
+  const { status, html } = await start({ TESTERS_URL: group }).page('/get');
+  assert.equal(status, 200);
+  assert.ok(html.includes(group));
+  assert.ok(html.includes('https://play.google.com/apps/testing/com.pat.app.holidayplanner'));
+  assert.ok(html.includes('https://play.google.com/store/apps/details?id=com.pat.app.holidayplanner"'));
+  assert.ok(!html.includes('referrer') && !html.includes('holidayplanner://join'));
+  assert.ok(html.includes('circle of your own'));
+  // Without a test group there is nothing to walk anyone through.
+  assert.equal((await start().page('/get')).status, 404);
+});
+
 /** R2, as far as photos and updates use it. */
 function fakeBucket() {
   const objects = new Map();

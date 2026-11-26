@@ -113,6 +113,8 @@ members. Someone sees and changes only the circles they are in.
   and `join` manage the circles; `signout` ends one phone's session.
 - **Invitations** are a link, `https://<worker>/join/<code>`, good for a week. The page it opens
   offers to open the app and shows the code to type in.
+- **The app on its own**, with no circle attached, is `https://<worker>/get`: the same walk through
+  the Play test (it needs `TESTERS_URL`), after which signing in gives an empty circle of one's own.
 - **The shared password** still works, for the import tools and builds of the app from before
   sign-in. It reaches the `home` circle only.
 - **The connector** works in the `home` circle unless a tool call names another one with
