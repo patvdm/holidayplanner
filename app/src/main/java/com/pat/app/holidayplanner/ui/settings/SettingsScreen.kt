@@ -23,7 +23,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.content.Intent
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -48,6 +50,33 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 private val timestampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+/**
+ * The backend's page for getting the app with no circle attached, next to its `/api`. Null when no
+ * backend is set, as in a build without one.
+ */
+internal fun appLink(apiUrl: String): String? {
+    val base = apiUrl.trim().removeSuffix("/").removeSuffix("/api")
+    return if (base.startsWith("https://")) "$base/get" else null
+}
+
+/**
+ * Hands the app's own link to Android's share sheet. Someone who follows it starts in a circle of
+ * their own; inviting them into one of yours is the circle's own Invite.
+ */
+@Composable
+private fun InviteToApp(link: String) {
+    val context = LocalContext.current
+    Text(stringResource(R.string.settings_invite_app_about), style = MaterialTheme.typography.bodySmall)
+    OutlinedButton(
+        onClick = {
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.settings_invite_app_text, link))
+            context.startActivity(Intent.createChooser(send, context.getString(R.string.settings_invite_app)))
+        },
+    ) { Text(stringResource(R.string.settings_invite_app)) }
+}
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onCircles: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
@@ -75,6 +104,7 @@ fun SettingsScreen(onBack: () -> Unit, onCircles: () -> Unit, viewModel: Setting
                 SectionTitle(stringResource(R.string.circles_title))
                 Text(stringResource(R.string.settings_circles_about), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = onCircles) { Text(stringResource(R.string.settings_circles_manage)) }
+                appLink(state.effectiveUrl)?.let { link -> InviteToApp(link) }
                 HorizontalDivider()
             }
 
