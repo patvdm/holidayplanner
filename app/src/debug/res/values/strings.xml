@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dev copy's name in the launcher and share sheet, so it is never mistaken for the Play one. -->
+<resources>
+    <string name="app_name">Holiday Planner (dev)</string>
+</resources>

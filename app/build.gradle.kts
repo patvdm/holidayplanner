@@ -78,6 +78,12 @@ android {
     }
 
     buildTypes {
+        // A separate app beside the one from Google Play, so changes can be tried on a phone that
+        // keeps its Play copy. Same account and data; it needs its own Android OAuth client
+        // (package com.pat.app.holidayplanner.dev, debug SHA-1) for sign-in to work.
+        debug {
+            applicationIdSuffix = ".dev"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             optimization {
