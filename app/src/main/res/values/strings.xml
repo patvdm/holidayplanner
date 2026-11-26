@@ -177,6 +177,7 @@
     <string name="onboarding_signin_button">Sign in with Google</string>
     <string name="onboarding_signing_in">Signing in…</string>
     <string name="onboarding_signin_failed">Couldn\'t sign in: %1$s</string>
+    <string name="onboarding_signin_refused">Google turned this copy of the app away (%1$s). Its package and signing key need an Android OAuth client in Google Cloud. Google said: %2$s</string>
 
 
     <string name="share_open">Open it</string>

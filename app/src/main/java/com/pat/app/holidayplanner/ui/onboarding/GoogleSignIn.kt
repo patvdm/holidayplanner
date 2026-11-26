@@ -14,6 +14,9 @@ import com.pat.app.holidayplanner.BuildConfig
 
 private const val TAG = "GoogleSignIn"
 
+/** Google turned this copy of the app away after an account was picked; [message] has its status. */
+class SignInRefusedException(message: String, cause: Throwable) : Exception(message, cause)
+
 /**
  * Shows Google's own account sheet and returns the ID token it hands back, which the backend then
  * checks. Null when the person closed the sheet without choosing, which is not an error.
@@ -29,8 +32,16 @@ suspend fun requestGoogleIdToken(context: Context): Result<String?> = try {
         Result.failure(IllegalStateException("Google answered with something other than a sign-in"))
     }
 } catch (e: GetCredentialCancellationException) {
-    Log.d(TAG, "the account sheet was closed", e)
-    Result.success(null)
+    // Google also reports a refused app (package + signing key not registered as an OAuth client)
+    // as a cancellation, with a status code such as "[16] Account reauth failed.", right after the
+    // person picked an account. Only a message without a status code is a real close.
+    if (e.message?.trimStart()?.startsWith("[") == true) {
+        Log.w(TAG, "Google refused the sign-in", e)
+        Result.failure(SignInRefusedException(e.message.orEmpty(), e))
+    } else {
+        Log.d(TAG, "the account sheet was closed", e)
+        Result.success(null)
+    }
 } catch (e: GetCredentialException) {
     Result.failure(e)
 } catch (e: GoogleIdTokenParsingException) {

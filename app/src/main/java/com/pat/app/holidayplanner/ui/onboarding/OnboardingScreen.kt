@@ -101,7 +101,15 @@ private fun SignIn(state: OnboardingUiState, onToken: (String) -> Unit, onFailed
             scope.launch {
                 requestGoogleIdToken(context).fold(
                     onSuccess = { token -> if (token != null) onToken(token) },
-                    onFailure = { onFailed(it.message ?: it.javaClass.simpleName) },
+                    onFailure = {
+                        onFailed(
+                            if (it is SignInRefusedException) {
+                                context.getString(R.string.onboarding_signin_refused, context.packageName, it.message)
+                            } else {
+                                it.message ?: it.javaClass.simpleName
+                            },
+                        )
+                    },
                 )
             }
         },
