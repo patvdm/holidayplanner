@@ -113,8 +113,13 @@ members. Someone sees and changes only the circles they are in.
   and `join` manage the circles; `signout` ends one phone's session.
 - **Invitations** are a link, `https://<worker>/join/<code>`, good for a week. The page it opens
   offers to open the app and shows the code to type in.
-- **The shared password** still works, for the import tools, the connector and builds of the app
-  from before sign-in. It reaches the `home` circle only.
+- **The shared password** still works, for the import tools and builds of the app from before
+  sign-in. It reaches the `home` circle only.
+- **The connector** works in the `home` circle unless a tool call names another one with
+  `circle`. Only circles listed by id in the Worker variable `CONNECTOR_CIRCLES` (comma-separated)
+  can be named, so a stranger's circle with the same name is never reached. Claude sees their
+  names as a choice on every tool, and picks one only when the chat is about it. To find an id,
+  run `SELECT id, name FROM circles;` in the D1 database's *Console* in Cloudflare.
 
 ## Photos
 

@@ -536,6 +536,47 @@ test('circle calls need a signed-in person, and the connector keeps to the home 
   assert.equal((await anna({ action: 'inbox', rows: [{ spot: 'Bled Castle' }] })).error, 'forbidden');
 });
 
+test('the connector works in one more circle when told to, by its name, and in home otherwise', async () => {
+  const { signIn, tool, sandbox, env } = start();
+  const pat = await signIn(PAT);
+  const anna = await signIn(ANNA);
+  const ben = await signIn(BEN);
+  await anna({ action: 'renameCircle', circleId: anna.circleId, name: 'Slovenia' });
+  // Somebody else's circle with the same name stays out of reach: only listed ids count.
+  await ben({ action: 'renameCircle', circleId: ben.circleId, name: 'Slovenia' });
+  const country = (id, name, circleId) => row(id, 5, { name, isoCode: 'SI', sortKey: 'V', priority: 'NORMAL', circleId });
+  await pat({ action: 'push', rows: { Countries: [country('home-c', 'Finland', 'home')] } });
+  await anna({ action: 'push', rows: { Countries: [country('anna-c', 'Slovenia', anna.circleId)] } });
+  await ben({ action: 'push', rows: { Countries: [country('ben-c', 'Bens Slovenia', ben.circleId)] } });
+
+  // Before it is allowed, there is no choice at all.
+  assert.match(await tool('list_places', { circle: 'Slovenia' }), /no circle called "Slovenia"/);
+
+  env.CONNECTOR_CIRCLES = ` ${anna.circleId} , home`;
+  const listed = await sandbox.__default.fetch(new Request('https://worker.test/tok/mcp', {
+    method: 'POST',
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  }), env);
+  const tools = (await listed.json()).result.tools;
+  const choice = tools.find((t) => t.name === 'add_to_trip').inputSchema.properties.circle;
+  assert.deepEqual(Array.from(choice.enum), ['Home', 'Slovenia']);
+  assert.equal(tools.find((t) => t.name === 'usage_report').inputSchema.properties.circle, undefined);
+
+  assert.match(await tool('list_places', {}), /Finland/);
+  assert.doesNotMatch(await tool('list_places', {}), /Slovenia/);
+  const there = await tool('list_places', { circle: 'slovenia' });
+  assert.match(there, /Slovenia/);
+  assert.doesNotMatch(there, /Finland|Bens/);
+
+  // A change made there lands there, and the people of that circle see it.
+  assert.match(await tool('update_place', { kind: 'country', name: 'Slovenia', new_name: 'Slovenija', circle: 'Slovenia' }), /Updated/);
+  const seen = await anna({ action: 'pull', since: 0, tables: ['Countries'] });
+  assert.equal(seen.changes.Countries.find((c) => c.id === 'anna-c').name, 'Slovenija');
+  assert.equal(seen.changes.Countries.find((c) => c.id === 'anna-c').circleId, anna.circleId);
+  // And the home circle cannot be used to reach it.
+  assert.match(await tool('update_place', { kind: 'country', name: 'Slovenija', new_name: 'X' }), /No saved country/);
+});
+
 test('the home and privacy pages are there for anyone, and nothing else is', async () => {
   const { page } = start({ CONTACT_EMAIL: 'me@example.com' });
   const home = await page('/');

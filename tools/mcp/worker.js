@@ -18,6 +18,8 @@
  *                  opening hours and for locating places added through the connector
  *
  * Optional plain variables:
+ *   CONNECTOR_CIRCLES    ids of circles, comma-separated, that the connector may work in besides the home
+ *                        circle; Claude picks one by name with a tool's `circle`, and home is the default
  *   APP_FINGERPRINTS     extra SHA-256 signing fingerprints of the app, comma-separated, such as the one
  *                        Google Play signs with; the release and debug keys are known already
  *   CONTACT_EMAIL        the address shown on the home and privacy pages for questions and deletion requests
@@ -422,7 +424,7 @@ async function handle(message, env) {
     case 'ping':
       return rpcResult(id, {});
     case 'tools/list':
-      return rpcResult(id, { tools: TOOLS });
+      return rpcResult(id, { tools: withCircleChoice(TOOLS, await connectorCircles(env)) });
     case 'tools/call':
       return rpcResult(id, await callTool(params || {}, env));
     default:
@@ -430,8 +432,11 @@ async function handle(message, env) {
   }
 }
 
-async function callTool({ name, arguments: args = {} }, env) {
+async function callTool({ name, arguments: args = {} }, outer) {
   try {
+    const place = await circleNamed(outer, args.circle);
+    if (typeof place === 'string') return toolText(place, true);
+    const env = { ...outer, CONNECTOR_CIRCLE: place.id };
     if (name === 'add_places') return await addPlaces(args, env);
     if (name === 'update_place') return await updatePlace(args, env);
     if (name === 'remove_place') return await removePlace(args, env);
@@ -1292,7 +1297,7 @@ const SHARED = Object.freeze({ accountId: '', userRowId: '', name: '' });
 
 /** The circles a caller may read and write, with when they joined each. */
 async function membership(db, caller) {
-  if (!caller.accountId) return new Map([[HOME_CIRCLE, 0]]);
+  if (!caller.accountId) return new Map([[caller.circle || HOME_CIRCLE, 0]]);
   const found = await db.prepare('SELECT circle_id, joined_at FROM members WHERE account_id = ?1').bind(caller.accountId).all();
   return new Map(found.results.map((m) => [m.circle_id, m.joined_at]));
 }
@@ -1351,7 +1356,7 @@ async function dispatch(env, body, origin, caller) {
       return push(env.DB, body, caller);
     case 'inbox':
       // Filing by name has no circle to file into yet, so it stays with the connector and the tools.
-      return caller.accountId ? { ok: false, error: 'forbidden' } : inbox(env, body);
+      return caller.accountId ? { ok: false, error: 'forbidden' } : inbox(env, body, caller);
     case 'hours':
       return hours(env, body);
     case 'usage':
@@ -1374,8 +1379,57 @@ async function dispatch(env, body, origin, caller) {
   }
 }
 
-/** The connector's tools call the backend in-process, with the same bodies the phones send. */
-const backend = (env, body) => dispatch(env, body, '', SHARED);
+/**
+ * The connector's tools call the backend in-process, with the same bodies the phones send, as the
+ * shared password does, but in the one circle the tool call was pointed at.
+ */
+const connectorCaller = (env) => (env.CONNECTOR_CIRCLE ? Object.freeze({ ...SHARED, circle: env.CONNECTOR_CIRCLE }) : SHARED);
+const backend = (env, body) => dispatch(env, body, '', connectorCaller(env));
+
+/**
+ * The circles the connector may work in, home first, with their names as the app shows them. Only
+ * ids Pat put in CONNECTOR_CIRCLES count, never a name: anyone can name a circle anything.
+ */
+async function connectorCircles(env) {
+  const extra = text(env.CONNECTOR_CIRCLES).split(',').map((v) => v.trim()).filter((v) => v && v !== HOME_CIRCLE);
+  const ids = [HOME_CIRCLE, ...new Set(extra)];
+  if (!env.DB) return [{ id: HOME_CIRCLE, name: 'Home' }];
+  await ensureSchema(env.DB);
+  const found = await env.DB
+    .prepare('SELECT id, name FROM circles WHERE id IN (SELECT value FROM json_each(?1))')
+    .bind(JSON.stringify(ids))
+    .all();
+  const names = new Map(found.results.map((c) => [c.id, c.name]));
+  return ids.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id) || 'Home' }));
+}
+
+/** The circle a tool call names (home when it names none), or why it cannot be used. */
+async function circleNamed(env, wanted) {
+  const circles = await connectorCircles(env);
+  const asked = text(wanted).toLowerCase();
+  if (!asked) return circles[0];
+  const match = circles.find((c) => c.name.toLowerCase() === asked || c.id === text(wanted));
+  if (match) return match;
+  return `There is no circle called "${text(wanted)}" here. Use ${circles.map((c) => `"${c.name}"`).join(' or ')}, ` +
+    'or leave `circle` out for the first.';
+}
+
+/** Gives every tool a `circle` choice when the connector may use more than the home circle. */
+function withCircleChoice(tools, circles) {
+  if (circles.length < 2) return tools;
+  const names = circles.map((c) => c.name);
+  const circle = {
+    type: 'string',
+    enum: names,
+    description: `Which shared circle of plans to work in. Leave it out for "${names[0]}", the usual one; ` +
+      `use another only when the user names it or the plans are clearly for it (${names.slice(1).join(', ')}). ` +
+      'Each circle has its own places and trips, so look things up in the same circle you change them in.',
+  };
+  return tools.map((t) =>
+    t.name === 'usage_report'
+      ? t
+      : { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, circle } } });
+}
 
 /**
  * Every row the caller may see that was stamped at or after `since`, each with the circle it is
@@ -1431,11 +1485,13 @@ const DERIVED = ['', 'syncedAt', 'circleId'];
  * The circle a pushed row ends up in, or the reason it may not be written. `before` is the row as
  * stored, if there is one. A signed-in person writes only into circles they belong to, may move a
  * row between two of them by naming the other in `circleId`, and may change no person but
- * themselves. The shared password writes only into the home circle.
+ * themselves. The shared password writes only into the home circle, and the connector only into the
+ * circle its tool call is in.
  */
 function circleFor(table, id, row, before, caller, circles) {
   if (!caller.accountId) {
-    return before && before.circle !== HOME_CIRCLE ? { error: 'forbidden' } : { circle: HOME_CIRCLE };
+    const own = caller.circle || HOME_CIRCLE;
+    return before && before.circle !== own ? { error: 'forbidden' } : { circle: own };
   }
   if (table === 'Users') {
     return id === caller.userRowId ? { circle: before ? before.circle : '' } : { error: 'forbidden' };
@@ -2061,14 +2117,14 @@ const INBOX_MAX = 20;
  * located once, which also settles which country it is in, then put under an existing country and
  * city or new ones. Returns one result per place: done, exists, or why it failed.
  */
-async function inbox(env, body) {
+async function inbox(env, body, caller = SHARED) {
   const entries = (Array.isArray(body.rows) ? body.rows : [])
     .map((r) => ({
       country: text(r.country), city: text(r.city), spot: text(r.spot), type: text(r.type),
       priority: text(r.priority), notes: text(r.notes), link: text(r.link),
     }))
     .filter((e) => e.spot || e.city || e.country);
-  const loaded = await pull(env.DB, { since: 0, tables: INBOX_TABLES }, SHARED);
+  const loaded = await pull(env.DB, { since: 0, tables: INBOX_TABLES }, caller);
   const book = { env, author: text(body.by) || 'import', tables: {}, changed: {}, located: 0 };
   for (const t of INBOX_TABLES) book.tables[t] = (loaded.changes[t] || []).filter((r) => r.deleted !== 'true');
 
@@ -2090,7 +2146,7 @@ async function inbox(env, body) {
   const rows = {};
   for (const t of Object.keys(book.changed)) rows[t] = [...book.changed[t].values()];
   if (Object.keys(rows).length) {
-    const pushed = await push(env.DB, { rows }, SHARED);
+    const pushed = await push(env.DB, { rows }, caller);
     if (pushed.errors.length) return { ok: false, error: `could not save: ${JSON.stringify(pushed.errors)}` };
   }
   const now = Date.now();
