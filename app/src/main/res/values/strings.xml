@@ -166,6 +166,7 @@
     <string name="circles_active">New things go here</string>
     <string name="circles_invite">Invite</string>
     <string name="circles_invite_text">Join my circle “%1$s” in Holiday Planner: %2$s</string>
+    <string name="share_circle_label">Save to circle</string>
     <string name="circles_all">All circles</string>
     <string name="circles_all_about">See every circle\'s plans together.</string>
     <string name="circles_joined">You joined %1$s</string>

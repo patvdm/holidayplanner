@@ -28,7 +28,10 @@ class LocalWriter(
      * before the user is stored in preferences.
      */
     suspend fun stamp(userId: String? = null): Stamp =
-        Stamp(clock.now(), userId ?: prefs.currentUserId.first().orEmpty(), session.activeCircleId.first())
+        Stamp(clock.now(), userId ?: prefs.currentUserId.first().orEmpty(), circleForNew())
+
+    /** Where a new row goes: the circle picked in the share sheet while it is open, else the app's. */
+    private suspend fun circleForNew(): String = session.sharingTo.value ?: session.activeCircleId.first()
 
     /**
      * A stamp for a row made under another: it goes into that one's circle, so a spot added to a
@@ -40,8 +43,11 @@ class LocalWriter(
         return if (inherited == null) stamp else stamp.copy(circleId = inherited)
     }
 
-    /** The one circle the lists are narrowed to, or blank while they show every circle. */
-    suspend fun shownCircle(): String = session.viewCircleId.first()
+    /**
+     * The one circle the lists are narrowed to, or blank while they show every circle. While the
+     * share sheet is open it is the circle picked there, so a shared place finds its country there.
+     */
+    suspend fun shownCircle(): String = session.sharingTo.value ?: session.viewCircleId.first()
 
     fun requestSync() = scheduler.syncAfterLocalWrite()
 }

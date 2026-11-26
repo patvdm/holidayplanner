@@ -10,6 +10,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import com.pat.app.holidayplanner.data.prefs.SessionStore
 import com.pat.app.holidayplanner.data.share.ShareTargets
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import com.pat.app.holidayplanner.ui.theme.HolidayPlannerTheme
@@ -28,8 +29,10 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Shared to a circle's own entry in the share sheet: that circle is where it goes.
-        ShareTargets.circleOf(intent)?.let { circleId -> lifecycleScope.launch { session.setActiveCircle(circleId) } }
+        // Shared to a circle's own entry in Android's share sheet, that circle; otherwise the one
+        // last picked in the app. Either can be changed in the sheet, without touching the app's.
+        val aimedAt = ShareTargets.circleOf(intent)
+        lifecycleScope.launch { session.sharingTo.value = aimedAt ?: session.activeCircleId.first() }
 
         val send = intent?.takeIf { it.action == Intent.ACTION_SEND }
         val sharedText = send?.getStringExtra(Intent.EXTRA_TEXT)
@@ -47,6 +50,11 @@ class ShareActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) session.sharingTo.value = null
+        super.onDestroy()
     }
 
     private fun openExternally(url: String) {

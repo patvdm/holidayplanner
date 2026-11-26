@@ -18,6 +18,18 @@ import com.pat.app.holidayplanner.R
 import com.pat.app.holidayplanner.ui.components.PlacePick
 import com.pat.app.holidayplanner.ui.components.PlaceSearchSheet
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.compose.koinInject
+import com.pat.app.holidayplanner.data.prefs.SessionStore
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 
 /**
  * What pops over the sharing app. A Maps link becomes a spot on its own. Any other link asks one
@@ -58,6 +70,7 @@ fun ShareDialog(
             knownIsoCode = current.spot.isoCode,
             onDismiss = onClose,
             onSaved = { viewModel.spotCreated() },
+            header = { ShareCircleChips() },
         )
 
         // A photo asks the same one question a link does, in the same sheet.
@@ -66,6 +79,7 @@ fun ShareDialog(
             onPickExisting = viewModel::attachPhoto,
             onDismiss = viewModel::cancelFiling,
             onSaved = { viewModel.attachPhoto(PlacePick(it, isCity = false)) },
+            header = { ShareCircleChips() },
         )
 
         ShareState.Uploading -> BusyDialog(
@@ -109,7 +123,38 @@ fun ShareDialog(
             onPickExisting = viewModel::fileUnder,
             onDismiss = viewModel::cancelFiling,
             onSaved = { viewModel.fileUnder(PlacePick(it, isCity = false)) },
+            header = { ShareCircleChips() },
         )
+    }
+}
+
+/**
+ * Which circle the shared thing goes into, for someone in more than one: it starts on the circle
+ * aimed at in Android's share sheet, or the one last picked in the app, and changing it here
+ * leaves the app's own choice alone.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShareCircleChips(session: SessionStore = koinInject()) {
+    val circles by session.circles.collectAsStateWithLifecycle(initialValue = emptyList())
+    val picked by session.sharingTo.collectAsStateWithLifecycle()
+    if (circles.size < 2) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.share_circle_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            circles.forEach { circle ->
+                FilterChip(
+                    selected = circle.id == picked,
+                    onClick = { session.sharingTo.value = circle.id },
+                    label = { Text(circle.name) },
+                    leadingIcon = { Icon(Icons.Filled.Groups, contentDescription = null, Modifier.size(18.dp)) },
+                )
+            }
+        }
     }
 }
 

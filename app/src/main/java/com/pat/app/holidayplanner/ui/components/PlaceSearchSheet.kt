@@ -96,6 +96,8 @@ fun PlaceSearchSheet(
     knownIsoCode: String = "",
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit,
+    /** Shown above everything else, such as the share sheet's choice of circle. */
+    header: (@Composable () -> Unit)? = null,
 ) {
     // A view model of its own per opening. The sheet sits inside a screen, so one shared with that
     // screen would hand back the last search, and the city that search was opened for; it also
@@ -126,6 +128,7 @@ fun PlaceSearchSheet(
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            header?.invoke()
             val pending = state.pending
             if (pending == null) {
                 SearchStep(title, state, viewModel, focusRequester, onPickExisting, onSaved)

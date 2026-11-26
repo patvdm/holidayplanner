@@ -10,6 +10,7 @@ import com.pat.app.holidayplanner.BuildConfig
 import com.pat.app.holidayplanner.domain.Circle
 import com.pat.app.holidayplanner.domain.Circles
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 private val Context.sessionDataStore: DataStore<Preferences> by preferencesDataStore(name = "holiday_planner_session")
@@ -51,6 +52,12 @@ class SessionStore(context: Context) {
         prefs[KEY_ACTIVE_CIRCLE]?.takeIf { it in mine } ?: mine.firstOrNull().orEmpty()
     }
 
+    /**
+     * The circle something shared from another app goes into, for as long as the share sheet is
+     * open. Never saved: picking a circle there leaves the app's own choice alone.
+     */
+    val sharingTo = MutableStateFlow<String?>(null)
+
     /** The one circle the lists are narrowed to, while the person is still in it; blank shows them all. */
     val viewCircleId: Flow<String> = store.data.map { prefs ->
         val mine = Circles.parse(prefs[KEY_CIRCLES]).map(Circle::id)
@@ -72,10 +79,6 @@ class SessionStore(context: Context) {
     /** The backend's latest word on which circles this person is in. */
     suspend fun setCircles(circlesJson: String) {
         store.edit { it[KEY_CIRCLES] = circlesJson }
-    }
-
-    suspend fun setActiveCircle(circleId: String) {
-        store.edit { it[KEY_ACTIVE_CIRCLE] = circleId }
     }
 
     /** Narrows the lists to one circle, which is then also where new things go. */
