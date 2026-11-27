@@ -70,7 +70,7 @@ fun DateTimeField(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium)
         // One line: the day, the time and its clock, in the order they are read. The clock gives
-        // way first when the line is narrow, since its abbreviation says enough even cut short.
+        // way first when the line is narrow, since its offset, shown first, says enough on its own.
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { pickingDate = true }, contentPadding = COMPACT) {
                 Text(

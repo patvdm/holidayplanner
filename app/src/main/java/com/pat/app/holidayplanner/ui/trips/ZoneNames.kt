@@ -38,7 +38,7 @@ object ZoneNames {
     }
 
     /**
-     * The zone's abbreviation and offset on [at], "CET · UTC+1" or "CEST · UTC+2", short enough
+     * The zone's offset and abbreviation on [at], "UTC+1 · CET" or "UTC+2 · CEST", short enough
      * to sit beside a date and a time; only the offset, "UTC+5:30", where no abbreviation is in use.
      *
      * ICU only keeps abbreviations a locale's own people read without doubt, so British English has
@@ -61,7 +61,7 @@ object ZoneNames {
                 TimeZoneNames.getInstance(locale).getDisplayName(id, type, millis)
                     ?.takeIf { it.isNotBlank() && !it.startsWith("GMT+") && !it.startsWith("GMT-") }
             }
-        return if (abbreviation == null || abbreviation == offset) offset else "$abbreviation · $offset"
+        return if (abbreviation == null || abbreviation == offset) offset else "$offset · $abbreviation"
     }
 
     private val abbreviationLocales = listOf(

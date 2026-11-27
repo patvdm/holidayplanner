@@ -26,11 +26,11 @@ class ZoneNamesTest {
     @Test
     fun `a zone is shortened to its abbreviation, or its offset where it has none`() {
         Locale.setDefault(Locale.US)
-        assertEquals("CET · UTC+1", ZoneNames.short("Europe/Amsterdam", winter))
-        assertEquals("CEST · UTC+2", ZoneNames.short("Europe/Amsterdam", summer))
-        assertEquals("EET · UTC+2", ZoneNames.short("Africa/Cairo", winter))
-        assertEquals("EST · UTC−5", ZoneNames.short("America/New_York", winter))
-        assertEquals("BST · UTC+1", ZoneNames.short("Europe/London", summer))
+        assertEquals("UTC+1 · CET", ZoneNames.short("Europe/Amsterdam", winter))
+        assertEquals("UTC+2 · CEST", ZoneNames.short("Europe/Amsterdam", summer))
+        assertEquals("UTC+2 · EET", ZoneNames.short("Africa/Cairo", winter))
+        assertEquals("UTC−5 · EST", ZoneNames.short("America/New_York", winter))
+        assertEquals("UTC+1 · BST", ZoneNames.short("Europe/London", summer))
         assertEquals("UTC+9", ZoneNames.short("Asia/Tokyo", winter))
         assertEquals("", ZoneNames.short("", winter))
     }
