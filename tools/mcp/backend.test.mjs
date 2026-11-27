@@ -618,3 +618,25 @@ test('Android is told that invitation links belong to the app', async () => {
   assert.equal(link.target.sha256_cert_fingerprints.length, 3);
   assert.equal(link.target.sha256_cert_fingerprints[2], play);
 });
+
+test('a flight on a trip can have its number, booking and clocks fixed afterwards', async () => {
+  const { api, tool } = start();
+  await tool('add_places', { places: [{ spot: 'Bled Castle' }] });
+  assert.match(await tool('create_trip', { name: 'Bled', country: 'SI', start_date: '2027-05-01', end_date: '2027-05-03' }), /Bled/);
+  await tool('add_to_trip', { trip: 'Bled', date: '2027-05-03', origin: 'LJU', destination: 'AMS', time: '16:05' });
+  const answer = await tool('update_trip_item', {
+    trip: 'Bled', item: 'LJU → AMS', number: 'HV 5336', booking_ref: 'AHWI7X', arrive: '18:10',
+    depart_zone: 'Europe/Ljubljana', arrive_zone: 'Europe/Amsterdam',
+  });
+  assert.match(answer, /number/);
+  assert.match(answer, /booking reference/);
+  const flight = (await api({ action: 'pull', since: 0 })).changes.TripItems[0];
+  assert.equal(flight.title, 'HV 5336');
+  assert.equal(flight.bookingRef, 'AHWI7X');
+  assert.equal(flight.endLocal, '2027-05-03T18:10');
+  assert.equal(flight.startTimeZone, 'Europe/Ljubljana');
+
+  assert.match(await tool('update_trip_item', { trip: 'Bled', item: 'LJU → AMS', arrive_zone: 'Mars/Base' }), /not a time zone/);
+  await tool('add_to_trip', { trip: 'Bled', date: '2027-05-01', spot: 'Bled Castle' });
+  assert.match(await tool('update_trip_item', { trip: 'Bled', item: 'Bled Castle', number: 'X1' }), /Only a flight or train/);
+});

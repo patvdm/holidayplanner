@@ -235,7 +235,8 @@ const TOOLS = [
   {
     name: 'update_trip_item',
     description:
-      'Changes or removes one thing on a trip: move it to another day or time, replace its notes, or take it off ' +
+      'Changes or removes one thing on a trip: move it to another day or time, replace its notes or booking ' +
+      'reference, fix a flight or train number, stations or time zones, or take it off ' +
       'the trip with `remove`. Taking it off only clears it from the day; the spot or route itself stays saved. ' +
       'Find it by `item`, the name list_plans shows for it, plus `date` when it is on more than one day.',
     inputSchema: {
@@ -250,6 +251,12 @@ const TOOLS = [
           type: 'string',
           description: 'Flight or train only: new arrival, HH:mm on its day or yyyy-MM-ddTHH:mm.',
         },
+        number: { type: 'string', description: 'Flight or train only: its number, e.g. HV 5336.' },
+        origin: { type: 'string', description: 'Flight or train only: where it leaves from.' },
+        destination: { type: 'string', description: 'Flight or train only: where it arrives.' },
+        depart_zone: { type: 'string', description: 'Flight or train only: IANA time zone of the departure.' },
+        arrive_zone: { type: 'string', description: 'Flight or train only: IANA time zone of the arrival.' },
+        booking_ref: { type: 'string', description: 'Booking reference. An empty string clears it.' },
         notes: { type: 'string', description: 'Replaces its notes.' },
         remove: { type: 'boolean', description: 'Take it off the trip.' },
       },
@@ -1062,13 +1069,41 @@ async function updateTripItem(args, env) {
     if (changes.endLocal === null) return toolText(`"${args.arrive}" is not an arrival time; use HH:mm or yyyy-MM-ddTHH:mm.`, true);
   }
   if (args.notes !== undefined && args.notes !== null) changes.notes = text(args.notes);
+  if (args.booking_ref !== undefined && args.booking_ref !== null) changes.bookingRef = text(args.booking_ref);
+  const journeyFields = { number: 'title', origin: 'origin', destination: 'destination' };
+  for (const [arg, column] of Object.entries(journeyFields)) {
+    if (!text(args[arg])) continue;
+    if (!isJourney(item.type)) return toolText(`Only a flight or train has a ${arg}.`, true);
+    changes[column] = text(args[arg]);
+  }
+  for (const [arg, column] of [['depart_zone', 'startTimeZone'], ['arrive_zone', 'endTimeZone']]) {
+    if (!text(args[arg])) continue;
+    if (!isJourney(item.type)) return toolText('Only a flight or train has time zones.', true);
+    if (!validZone(text(args[arg]))) return toolText(`"${args[arg]}" is not a time zone; use one like Africa/Cairo.`, true);
+    changes[column] = text(args[arg]);
+  }
   if (Object.keys(changes).length === 0) return toolText('Nothing to change was given.', true);
   const failed = await pushRows(env, { TripItems: [touchedRow(item.id, now, changes)] });
   if (failed) return toolText(failed, true);
   const where = changes.startLocal
     ? ` now on ${dayLabel(changes.startLocal.slice(0, 10))}${time ? ` at ${time}` : ''}`
     : '';
-  return toolText(`Updated ${name} on ${trip.name}${where}${changes.notes !== undefined ? ', notes changed' : ''}.`);
+  const labels = {
+    endLocal: 'arrival', notes: 'notes', bookingRef: 'booking reference', title: 'number', origin: 'origin',
+    destination: 'destination', startTimeZone: 'departure zone', endTimeZone: 'arrival zone',
+  };
+  const changed = Object.keys(changes).filter((k) => labels[k]).map((k) => labels[k]);
+  return toolText(`Updated ${name} on ${trip.name}${where}${changed.length ? `; changed ${changed.join(', ')}` : ''}.`);
+}
+
+/** True for a zone the runtime knows, such as Europe/Amsterdam. */
+function validZone(zone) {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return zone.includes('/') || zone === 'UTC';
+  } catch {
+    return false;
+  }
 }
 
 /** Every name resolved to a spot, or every reason one could not be: nothing is half-done. */
