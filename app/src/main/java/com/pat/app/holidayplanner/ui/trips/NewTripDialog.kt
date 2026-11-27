@@ -3,7 +3,6 @@ package com.pat.app.holidayplanner.ui.trips
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,7 +11,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.pat.app.holidayplanner.R
 import com.pat.app.holidayplanner.data.local.CountryEntity
 import com.pat.app.holidayplanner.domain.CountryCatalog
-import com.pat.app.holidayplanner.domain.LocalTimes
 import java.time.LocalDate
 
 private const val COUNTRY_LIST_MAX_HEIGHT_DP = 240
@@ -49,8 +46,7 @@ fun NewTripDialog(
     var country by remember { mutableStateOf<CountryEntity?>(null) }
     var start by remember { mutableStateOf<LocalDate?>(null) }
     var end by remember { mutableStateOf<LocalDate?>(null) }
-    var pickingStart by remember { mutableStateOf(false) }
-    var pickingEnd by remember { mutableStateOf(false) }
+    var pickingDates by remember { mutableStateOf(false) }
     val chosen = country
     val from = start
     val until = end
@@ -73,11 +69,11 @@ fun NewTripDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(stringResource(R.string.trip_dates), style = MaterialTheme.typography.labelLarge)
-                    DatesRow(
-                        from = from,
-                        until = until,
-                        onPickStart = { pickingStart = true },
-                        onPickEnd = { pickingEnd = true },
+                    DateRangeButton(
+                        start = from,
+                        end = until,
+                        onClick = { pickingDates = true },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Text(stringResource(R.string.trips_country), style = MaterialTheme.typography.labelLarge)
                     CountryList(countries = countries, chosenId = chosen?.meta?.id, onChoose = { country = it })
@@ -99,40 +95,17 @@ fun NewTripDialog(
         },
     )
 
-    if (pickingStart) {
-        DatePickerSheet(
-            initial = from,
-            onPick = {
-                pickingStart = false
-                start = it
-                // A one-day trip until told otherwise, so the end never has to be set twice.
-                if (until == null || until.isBefore(it)) end = it
+    if (pickingDates) {
+        DateRangePickerSheet(
+            start = from,
+            end = until,
+            onPick = { first, last ->
+                pickingDates = false
+                start = first
+                end = last
             },
-            onDismiss = { pickingStart = false },
+            onDismiss = { pickingDates = false },
         )
-    }
-
-    if (pickingEnd) {
-        DatePickerSheet(
-            initial = until ?: from,
-            onPick = {
-                pickingEnd = false
-                end = it
-            },
-            onDismiss = { pickingEnd = false },
-        )
-    }
-}
-
-@Composable
-private fun DatesRow(from: LocalDate?, until: LocalDate?, onPickStart: () -> Unit, onPickEnd: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onPickStart, modifier = Modifier.weight(1f)) {
-            Text(from?.let(LocalTimes::formatDay) ?: stringResource(R.string.trip_start_date))
-        }
-        OutlinedButton(onClick = onPickEnd, modifier = Modifier.weight(1f)) {
-            Text(until?.let(LocalTimes::formatDay) ?: stringResource(R.string.trip_end_date))
-        }
     }
 }
 

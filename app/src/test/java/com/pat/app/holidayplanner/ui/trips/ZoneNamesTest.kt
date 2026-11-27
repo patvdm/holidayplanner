@@ -24,6 +24,18 @@ class ZoneNamesTest {
     }
 
     @Test
+    fun `a zone is shortened to its abbreviation, or its offset where it has none`() {
+        Locale.setDefault(Locale.US)
+        assertEquals("CET", ZoneNames.short("Europe/Amsterdam", winter))
+        assertEquals("CEST", ZoneNames.short("Europe/Amsterdam", summer))
+        assertEquals("EET", ZoneNames.short("Africa/Cairo", winter))
+        assertEquals("EST", ZoneNames.short("America/New_York", winter))
+        assertEquals("BST", ZoneNames.short("Europe/London", summer))
+        assertEquals("UTC+9", ZoneNames.short("Asia/Tokyo", winter))
+        assertEquals("", ZoneNames.short("", winter))
+    }
+
+    @Test
     fun `a city, a country or an offset finds the zone, and a city keeps its own clock`() {
         Locale.setDefault(Locale.UK)
         val choices = ZoneNames.choices(winter, Locale.UK)

@@ -37,6 +37,36 @@ object ZoneNames {
         return if (name.isBlank()) offset else "$offset · $name"
     }
 
+    /**
+     * The zone's abbreviation on [at], "CET" or "CEST", short enough to sit beside a date and a
+     * time; the offset, "UTC+5:30", where none is in use.
+     *
+     * ICU only keeps abbreviations a locale's own people read without doubt, so British English has
+     * CET and EET while American English has EST; asking a few English locales after the phone's
+     * own finds most of the ones a traveller meets.
+     */
+    fun short(zoneId: String, at: LocalDate?): String {
+        val zone = LocalTimes.zoneOf(zoneId) ?: return ""
+        val instant = instantOn(zone, at)
+        val type = if (zone.rules.isDaylightSavings(instant)) {
+            TimeZoneNames.NameType.SHORT_DAYLIGHT
+        } else {
+            TimeZoneNames.NameType.SHORT_STANDARD
+        }
+        val id = TimeZone.getCanonicalID(zoneId) ?: zoneId
+        val millis = instant.toEpochMilli()
+        return (listOf(Locale.getDefault()) + abbreviationLocales)
+            .firstNotNullOfOrNull { locale ->
+                TimeZoneNames.getInstance(locale).getDisplayName(id, type, millis)
+                    ?.takeIf { it.isNotBlank() && !it.startsWith("GMT+") && !it.startsWith("GMT-") }
+            }
+            ?: offsetLabel(zone.rules.getOffset(instant).totalSeconds)
+    }
+
+    private val abbreviationLocales = listOf(
+        Locale.UK, Locale.US, Locale("en", "AU"), Locale("en", "NZ"), Locale("en", "IN"), Locale.CANADA,
+    )
+
     /** A clock of the country [isoCode], for a trip with nothing timed yet; blank when unknown. */
     fun forCountry(isoCode: String): String {
         if (isoCode.isBlank()) return ""

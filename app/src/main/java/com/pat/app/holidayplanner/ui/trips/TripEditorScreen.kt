@@ -2,7 +2,6 @@ package com.pat.app.holidayplanner.ui.trips
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,8 +45,7 @@ fun TripEditorScreen(
     viewModel: TripViewModel = koinViewModel { parametersOf(tripId) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var pickingStart by remember { mutableStateOf(false) }
-    var pickingEnd by remember { mutableStateOf(false) }
+    var pickingDates by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var changingCountry by remember { mutableStateOf(false) }
     val trip = state.trip
@@ -79,14 +77,11 @@ fun TripEditorScreen(
             )
 
             Text(stringResource(R.string.trip_dates), style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { pickingStart = true }) {
-                    Text(dateLabel(trip?.startDate, R.string.trip_start_date))
-                }
-                OutlinedButton(onClick = { pickingEnd = true }) {
-                    Text(dateLabel(trip?.endDate, R.string.trip_end_date))
-                }
-            }
+            DateRangeButton(
+                start = LocalTimes.parseDate(trip?.startDate.orEmpty()),
+                end = LocalTimes.parseDate(trip?.endDate.orEmpty()),
+                onClick = { pickingDates = true },
+            )
 
             HorizontalDivider()
             Text(stringResource(R.string.trips_country), style = MaterialTheme.typography.labelLarge)
@@ -121,25 +116,15 @@ fun TripEditorScreen(
         }
     }
 
-    if (pickingStart) {
-        DatePickerSheet(
-            initial = LocalTimes.parseDate(trip?.startDate.orEmpty()),
-            onPick = {
-                pickingStart = false
-                viewModel.setDates(LocalTimes.writeDate(it), trip?.endDate.orEmpty())
+    if (pickingDates) {
+        DateRangePickerSheet(
+            start = LocalTimes.parseDate(trip?.startDate.orEmpty()),
+            end = LocalTimes.parseDate(trip?.endDate.orEmpty()),
+            onPick = { from, until ->
+                pickingDates = false
+                viewModel.setDates(LocalTimes.writeDate(from), LocalTimes.writeDate(until))
             },
-            onDismiss = { pickingStart = false },
-        )
-    }
-
-    if (pickingEnd) {
-        DatePickerSheet(
-            initial = LocalTimes.parseDate(trip?.endDate.orEmpty()),
-            onPick = {
-                pickingEnd = false
-                viewModel.setDates(trip?.startDate.orEmpty(), LocalTimes.writeDate(it))
-            },
-            onDismiss = { pickingEnd = false },
+            onDismiss = { pickingDates = false },
         )
     }
 
@@ -167,7 +152,3 @@ fun TripEditorScreen(
         )
     }
 }
-
-@Composable
-private fun dateLabel(date: String?, fallback: Int): String =
-    LocalTimes.parseDate(date.orEmpty())?.let(LocalTimes::formatDay) ?: stringResource(fallback)

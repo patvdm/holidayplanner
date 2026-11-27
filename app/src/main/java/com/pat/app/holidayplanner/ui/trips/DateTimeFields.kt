@@ -3,6 +3,7 @@ package com.pat.app.holidayplanner.ui.trips
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -21,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -41,6 +44,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 private const val ZONE_LIST_MAX_HEIGHT_DP = 420
+private val COMPACT = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 
 /**
  * A moment on a trip: a date, a time, and the clock it is written against.
@@ -65,21 +69,32 @@ fun DateTimeField(
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { pickingDate = true }) {
-                Text(date?.let(LocalTimes::formatDay) ?: stringResource(R.string.trip_pick_date))
+        // One line: the day, the time and its clock, in the order they are read. The clock gives
+        // way first when the line is narrow, since its abbreviation says enough even cut short.
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { pickingDate = true }, contentPadding = COMPACT) {
+                Text(
+                    text = date?.let(LocalTimes::formatDay) ?: stringResource(R.string.trip_pick_date),
+                    maxLines = 1,
+                )
             }
-            OutlinedButton(onClick = { pickingTime = true }, enabled = date != null) {
-                Text(moment?.let { LocalTimes.timeOfDay(local) } ?: stringResource(R.string.trip_pick_time))
+            OutlinedButton(onClick = { pickingTime = true }, enabled = date != null, contentPadding = COMPACT) {
+                Text(
+                    text = moment?.let { LocalTimes.timeOfDay(local) } ?: stringResource(R.string.trip_pick_time),
+                    maxLines = 1,
+                )
             }
-        }
-        // On a line of its own: a zone's name is long, and it is a clock, not a place.
-        OutlinedButton(onClick = { pickingZone = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = ZoneNames.label(zone, date).ifBlank { stringResource(R.string.trip_pick_zone) },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            OutlinedButton(
+                onClick = { pickingZone = true },
+                contentPadding = COMPACT,
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
+                Text(
+                    text = ZoneNames.short(zone, date).ifBlank { stringResource(R.string.trip_pick_zone) },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 
@@ -154,6 +169,66 @@ fun DatePickerSheet(initial: LocalDate?, onPick: (LocalDate) -> Unit, onDismiss:
         DatePicker(state = state)
     }
 }
+
+/**
+ * A trip's first and last day, picked in one go: a tap on the first day, another on the last. A
+ * single tap is a one-day trip.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateRangePickerSheet(
+    start: LocalDate?,
+    end: LocalDate?,
+    onPick: (start: LocalDate, end: LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = start?.let(::utcMillis),
+        initialSelectedEndDateMillis = end?.let(::utcMillis),
+    )
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val from = state.selectedStartDateMillis?.let(::utcDate)
+                    if (from != null) {
+                        onPick(from, state.selectedEndDateMillis?.let(::utcDate) ?: from)
+                    } else {
+                        onDismiss()
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    ) {
+        DateRangePicker(state = state, modifier = Modifier.weight(1f))
+    }
+}
+
+/** A trip's dates on one button, "Sat 28 Nov 2026 – Wed 2 Dec 2026". */
+@Composable
+fun DateRangeButton(start: LocalDate?, end: LocalDate?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(onClick = onClick, modifier = modifier) {
+        Text(
+            text = when {
+                start == null -> stringResource(R.string.trip_pick_dates)
+                end == null || end == start -> LocalTimes.formatDay(start)
+                else -> stringResource(R.string.trip_date_range, LocalTimes.formatDay(start), LocalTimes.formatDay(end))
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// The pickers work in UTC millis, so dates are converted at that boundary and nowhere else.
+private fun utcMillis(date: LocalDate): Long = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+private fun utcDate(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

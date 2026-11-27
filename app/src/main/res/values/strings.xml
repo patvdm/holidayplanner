@@ -125,6 +125,10 @@
     <string name="spot_marks">Good for</string>
     <string name="mark_drone">Drone</string>
     <string name="spot_notes">Notes</string>
+    <string name="notes_add">Nothing written yet. Tap the pencil to add notes.</string>
+    <string name="notes_edit">Edit notes</string>
+    <string name="notes_show_more">Show more</string>
+    <string name="notes_show_less">Show less</string>
     <string name="spot_add">Add a spot</string>
     <string name="spot_add_photo">Add photo</string>
     <string name="photo_open">Open photo</string>
@@ -256,8 +260,8 @@
     </plurals>
     <string name="trip_undated">No date yet</string>
     <string name="trip_dates">Dates</string>
-    <string name="trip_start_date">Start date</string>
-    <string name="trip_end_date">End date</string>
+    <string name="trip_pick_dates">Pick the dates</string>
+    <string name="trip_date_range">%1$s – %2$s</string>
     <string name="trip_pick_date">Pick a date</string>
     <string name="trip_pick_time">Pick a time</string>
     <string name="trip_pick_zone">Time zone</string>

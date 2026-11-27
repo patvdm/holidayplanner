@@ -67,6 +67,7 @@ import com.pat.app.holidayplanner.ui.components.PlaceSearchSheet
 import com.pat.app.holidayplanner.ui.components.PriorityBadge
 import com.pat.app.holidayplanner.ui.components.SpotPickerSheet
 import com.pat.app.holidayplanner.ui.components.MarkBadges
+import com.pat.app.holidayplanner.ui.components.NotesCard
 import com.pat.app.holidayplanner.ui.components.StatusChip
 import com.pat.app.holidayplanner.ui.components.Thumbnail
 import com.pat.app.holidayplanner.ui.components.TypeBadge
@@ -147,6 +148,16 @@ fun TripScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            // Notes first: they are the plan in a few lines, and long ones fold to four.
+            if (state.trip != null) {
+                item(key = "notes") {
+                    NotesCard(
+                        notes = state.trip?.notes.orEmpty(),
+                        onSave = viewModel::setNotes,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
             if (!state.hasDates) {
                 item(key = "no-dates") { NoDatesCard(onEditTrip) }
             } else if (state.isEmpty) {
