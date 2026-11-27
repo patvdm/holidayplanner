@@ -38,8 +38,8 @@ object ZoneNames {
     }
 
     /**
-     * The zone's abbreviation on [at], "CET" or "CEST", short enough to sit beside a date and a
-     * time; the offset, "UTC+5:30", where none is in use.
+     * The zone's abbreviation and offset on [at], "CET · UTC+1" or "CEST · UTC+2", short enough
+     * to sit beside a date and a time; only the offset, "UTC+5:30", where no abbreviation is in use.
      *
      * ICU only keeps abbreviations a locale's own people read without doubt, so British English has
      * CET and EET while American English has EST; asking a few English locales after the phone's
@@ -55,12 +55,13 @@ object ZoneNames {
         }
         val id = TimeZone.getCanonicalID(zoneId) ?: zoneId
         val millis = instant.toEpochMilli()
-        return (listOf(Locale.getDefault()) + abbreviationLocales)
+        val offset = offsetLabel(zone.rules.getOffset(instant).totalSeconds)
+        val abbreviation = (listOf(Locale.getDefault()) + abbreviationLocales)
             .firstNotNullOfOrNull { locale ->
                 TimeZoneNames.getInstance(locale).getDisplayName(id, type, millis)
                     ?.takeIf { it.isNotBlank() && !it.startsWith("GMT+") && !it.startsWith("GMT-") }
             }
-            ?: offsetLabel(zone.rules.getOffset(instant).totalSeconds)
+        return if (abbreviation == null || abbreviation == offset) offset else "$abbreviation · $offset"
     }
 
     private val abbreviationLocales = listOf(
