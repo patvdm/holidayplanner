@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.pat.app.holidayplanner.R
 
 /** A note as a list row shows it: all of it, trimmed, or null when there is nothing written. */
@@ -112,6 +113,11 @@ private fun NotesDialog(initial: String, onSave: (String) -> Unit, onDismiss: ()
     var value by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        // Notes can be long, so the box takes the screen's width rather than a dialog's.
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
         title = { Text(stringResource(R.string.spot_notes)) },
         text = {
             OutlinedTextField(
