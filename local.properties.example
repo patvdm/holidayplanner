@@ -26,3 +26,11 @@ RELEASE_KEYSTORE=
 RELEASE_STORE_PASSWORD=
 RELEASE_KEY_ALIAS=holidayplanner
 RELEASE_KEY_PASSWORD=
+
+# --- Uploading to Google Play (docs/play-closed-testing.md, "Updates") -------------------------
+# The service account Play Console lets release to testing tracks, e.g.
+# play-publisher@your-project.iam.gserviceaccount.com. No key file: run
+# `gcloud auth application-default login` once on this PC instead.
+PLAY_SERVICE_ACCOUNT=
+# The closed-testing track's name. Blank means alpha.
+PLAY_TRACK=

@@ -1,3 +1,4 @@
+import com.github.triplet.gradle.androidpublisher.ReleaseStatus
 import io.gitlab.arturbosch.detekt.Detekt
 import java.util.Properties
 
@@ -7,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.play.publisher)
 }
 
 // SHEETS_URL, SHEETS_SECRET and MAPS_API_KEY come from local.properties (never committed) and land
@@ -109,6 +111,28 @@ android {
         // statements out of the way of plain unit tests.
         unitTests.isReturnDefaultValues = true
     }
+    // The one variant that goes to Google Play; see the play block below.
+    playConfigs {
+        register("play") {
+            enabled.set(true)
+        }
+    }
+}
+
+/**
+ * Uploading to Google Play: `.\gradlew.bat :app:publishPlayBundle` builds the play bundle and sends
+ * it to the closed test. There is no key file: Google's own sign-in on this PC
+ * (`gcloud auth application-default login`) stands in for the service account named in
+ * PLAY_SERVICE_ACCOUNT, which Play Console lets release to testing tracks. Only the play build
+ * type is published, so the same version is never uploaded twice.
+ */
+play {
+    enabled.set(false)
+    useApplicationDefaultCredentials = true
+    secret("PLAY_SERVICE_ACCOUNT").takeIf { it.isNotBlank() }?.let { impersonateServiceAccount = it }
+    track.set(secret("PLAY_TRACK").ifBlank { "alpha" })
+    releaseStatus.set(ReleaseStatus.COMPLETED)
+    defaultToAppBundles.set(true)
 }
 
 // Room writes each schema version to app/schemas, which is committed: migrations are worked out,

@@ -101,7 +101,23 @@ link however you like. Invitations last a week.
 
 ## Updates
 
-Each later version: `.\gradlew.bat :app:bundlePlay`, then **Create new release** on the same track.
+Each later version: `.\gradlew.bat :app:publishPlayBundle`, which builds the bundle and releases it
+on the closed-testing track in one go (Google still reviews it before testers get it). The old way
+still works too: `.\gradlew.bat :app:bundlePlay`, then **Create new release** on the same track.
+
+The upload signs in as a service account, without a key file (new Google Cloud organisations
+block those). Once per PC:
+
+1. Google Cloud → **APIs & Services → Library** → enable **Google Play Android Developer API**.
+2. **IAM & Admin → Service accounts** → the publishing account → **Principals with access** →
+   **Grant access**: your own Google address, role **Service Account Token Creator**.
+3. Play Console → **Users and permissions** → **Invite new users**: the service account's address,
+   with **Release to testing tracks** for Holiday Planner.
+4. Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), then run
+   `gcloud auth application-default login` and sign in with that same Google address.
+5. In `local.properties` set `PLAY_SERVICE_ACCOUNT` to the service account's address (and
+   `PLAY_TRACK` if the closed test is not the **Alpha** track).
+
 Play updates phones by itself, and the app also asks Play whenever it is opened: if a newer version
 is out, Play shows a small "Update?" sheet, downloads it in the background, and the app then offers
 **Restart**. Someone who taps "No thanks" is asked again the next time the app starts, or can use
