@@ -74,9 +74,8 @@
     <string name="place_search_label">Search</string>
     <string name="place_search_yours">Already saved</string>
     <string name="place_search_new">Add a new spot</string>
-    <string name="place_search_no_key">No Places key is set up yet, so type the name instead.</string>
+    <string name="place_search_no_key">This build has no Google Places key, so new places can\'t be added.</string>
     <string name="place_search_failed">Couldn\'t reach Google Places. Check your connection and try again.</string>
-    <string name="place_search_use_typed">Use the name I typed</string>
     <string name="place_search_filed_under">Filed under %1$s</string>
     <string name="place_search_change_place">City or region</string>
     <string name="place_search_notes">Notes (optional)</string>

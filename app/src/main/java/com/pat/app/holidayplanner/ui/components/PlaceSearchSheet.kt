@@ -47,7 +47,6 @@ import com.pat.app.holidayplanner.R
 import com.pat.app.holidayplanner.data.repo.CityRepository
 import com.pat.app.holidayplanner.data.repo.SpotRepository
 import com.pat.app.holidayplanner.domain.CountryCatalog
-import com.pat.app.holidayplanner.domain.GENERAL_CITY_NAME
 import com.pat.app.holidayplanner.domain.SpotType
 import com.pat.app.holidayplanner.ui.explore.CountryPickerSheet
 import java.util.UUID
@@ -78,8 +77,9 @@ private data class Match(val pick: PlacePick, val primary: String, val secondary
  * spots and cities alike, and those are listed above Google's suggestions: a photo of somewhere
  * you already have is filed with one tap, and somewhere new is one tap further.
  *
- * When Google cannot be reached the sheet says so and offers to try again, rather than saving a
- * spot without Google's details. Only a build with no API key at all falls back to typing a name.
+ * Every new spot is a place picked from Google, so it always has Google's id and a Maps link that
+ * leads to it. When Google cannot be reached the sheet says so and offers to try again; there is
+ * no way to save a typed name on its own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,8 +90,6 @@ fun PlaceSearchSheet(
     prefillName: String = "",
     knownLat: Double? = null,
     knownLng: Double? = null,
-    knownAddress: String = "",
-    knownMapsUrl: String = "",
     knownCityName: String = "",
     knownIsoCode: String = "",
     onDismiss: () -> Unit,
@@ -106,7 +104,7 @@ fun PlaceSearchSheet(
     val viewModel: PlaceSearchViewModel = koinViewModel(key = opening) {
         parametersOf(
             PlaceSearchTarget(
-                cityId, prefillName, knownLat, knownLng, knownAddress, knownMapsUrl, knownCityName, knownIsoCode,
+                cityId, prefillName, knownLat, knownLng, knownCityName, knownIsoCode,
             ),
         )
     }
@@ -131,7 +129,7 @@ fun PlaceSearchSheet(
             header?.invoke()
             val pending = state.pending
             if (pending == null) {
-                SearchStep(title, state, viewModel, focusRequester, onPickExisting, onSaved)
+                SearchStep(title, state, viewModel, focusRequester, onPickExisting)
             } else {
                 ConfirmStep(state, pending, viewModel, onSaved)
             }
@@ -146,21 +144,13 @@ private fun SearchStep(
     viewModel: PlaceSearchViewModel,
     focusRequester: FocusRequester,
     onPickExisting: ((PlacePick) -> Unit)?,
-    onSaved: (String) -> Unit,
 ) {
     Text(title, style = MaterialTheme.typography.titleMedium)
 
     OutlinedTextField(
         value = state.query,
         onValueChange = viewModel::onQueryChange,
-        label = {
-            Text(
-                stringResource(
-                    if (state.manual) R.string.label_name else R.string.place_search_label,
-                ),
-            )
-        },
-        placeholder = { if (state.manual) Text(GENERAL_CITY_NAME) },
+        label = { Text(stringResource(R.string.place_search_label)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         modifier = Modifier
@@ -168,48 +158,21 @@ private fun SearchStep(
             .focusRequester(focusRequester),
     )
 
-    ManualNotice(state)
-
     if (state.searching) CircularProgressIndicator()
 
-    // Google says where a picked place belongs, so a home is only asked for when typing a name.
-    if (state.needsHome && state.manual) HomeFields(state, viewModel)
-
-    if (state.manual) {
-        TypeChips(state.type, viewModel::onTypeChange)
-        NotesBox(state.notes, viewModel::onNotesChange)
-        Button(
-            onClick = { viewModel.saveManually(onSaved) },
-            enabled = state.canSaveManually && !state.saving,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.action_add))
+    when {
+        // Your own places can still be picked; only adding a new one needs Google.
+        state.noKey -> {
+            Text(
+                text = stringResource(R.string.place_search_no_key),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Results(state, viewModel, onPickExisting)
         }
-    } else if (state.failed) {
-        SearchFailed(state.errorDetail, viewModel::retry)
-    } else {
-        Results(state, viewModel, onPickExisting)
-        if (state.query.isNotBlank() && !state.searching) {
-            TextButton(onClick = { viewModel.saveManually(onSaved) }, enabled = state.canSaveManually) {
-                Text(stringResource(R.string.place_search_use_typed))
-            }
-        }
+        state.failed -> SearchFailed(state.errorDetail, viewModel::retry)
+        else -> Results(state, viewModel, onPickExisting)
     }
-}
-
-/** Why the search is off, when it is. */
-@Composable
-private fun ManualNotice(state: PlaceSearchUiState) {
-    val reason = state.manualReason ?: return
-    Text(
-        text = stringResource(
-            when (reason) {
-                ManualReason.NO_KEY -> R.string.place_search_no_key
-            },
-        ),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-    )
 }
 
 /**

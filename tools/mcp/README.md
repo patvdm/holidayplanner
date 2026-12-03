@@ -89,6 +89,11 @@ What the Worker adds on top of the sheet's contract:
   a week for everyone who saved that place, and stops at `HOURS_MONTHLY_LIMIT` lookups a month
   (default 950; Google's free allowance is 1,000). At the limit the app says so instead of
   asking Google itself. Without `GOOGLE_KEY` the phones fall back to asking Google directly.
+- **Places from the connector** (`inbox`, behind `add_places`): each place is found by name with
+  Places Text Search, so it is saved with its Google place id and a Maps link pinned to it; a
+  name Google Maps cannot find is turned away rather than saved half-made. Lookups stop at
+  `PLACES_MONTHLY_LIMIT` a month (default 4,500; Google's free allowance for Text Search Pro is
+  5,000). New cities are still located with the Geocoding API.
 - **Usage** (`usage`): each phone counts its place searches and picks and hands the counts in
   after a sync. Ask Claude "how much did the app use Google this month?" (the `usage_report`
   tool) for totals per person, phone, app version and day.

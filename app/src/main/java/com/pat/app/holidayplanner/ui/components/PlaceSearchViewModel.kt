@@ -12,7 +12,6 @@ import com.pat.app.holidayplanner.data.repo.CityRepository
 import com.pat.app.holidayplanner.data.repo.SpotRepository
 import com.pat.app.holidayplanner.domain.AddressComponents
 import com.pat.app.holidayplanner.domain.CountryOption
-import com.pat.app.holidayplanner.domain.GENERAL_CITY_NAME
 import com.pat.app.holidayplanner.domain.MapsUrls
 import com.pat.app.holidayplanner.domain.countryOrDefault
 import com.pat.app.holidayplanner.domain.PlaceHierarchy
@@ -47,12 +46,9 @@ data class PlaceSearchTarget(
     val cityId: String = "",
     /** Starting text, used when a Maps link already told us the name. */
     val prefillName: String = "",
-    /** Where to look first, and the coordinates a manually saved spot keeps. */
+    /** Where to look first, such as the point a shared Maps link was at. */
     val knownLat: Double? = null,
     val knownLng: Double? = null,
-    /** Carried straight onto the spot when a Maps link was shared. */
-    val knownAddress: String = "",
-    val knownMapsUrl: String = "",
     /** Prefills the city field, so a shared place needs no typing at all. */
     val knownCityName: String = "",
     /** ISO code of the country a shared place sits in, preselected over the default. */
@@ -73,18 +69,12 @@ data class PendingPick(
 /** The city a new spot goes in, or the country when there is no city. */
 private data class SpotHomeIds(val cityId: String = "", val countryId: String = "")
 
-/** Why the sheet dropped to typing a name. The screen turns this into wording. */
-enum class ManualReason {
-    NO_KEY,
-}
-
 data class PlaceSearchUiState(
     val query: String = "",
     val predictions: List<PlacePrediction> = emptyList(),
     val searching: Boolean = false,
-    /** True only when there is no key at all. The person types a name instead. */
-    val manual: Boolean = false,
-    val manualReason: ManualReason? = null,
+    /** This build has no Places key, so nothing can be added: every spot comes from Google. */
+    val noKey: Boolean = false,
     /**
      * Google could not be reached even after a few tries. The sheet offers to try again rather than
      * saving a spot without Google's details.
@@ -108,9 +98,6 @@ data class PlaceSearchUiState(
     /** Only the country is needed: a blank city files the spot under the country itself. */
     private val homeChosen: Boolean get() = country != null
 
-    /** A blank name becomes the catch-all too, so something can always be filed and renamed later. */
-    val canSaveManually: Boolean get() = !needsHome || homeChosen
-
     /** A Google pick still needs a home when Google's own address carried no country. */
     fun canConfirm(pick: PendingPick): Boolean = pick.hierarchy != null || !needsHome || homeChosen
 }
@@ -121,7 +108,8 @@ data class PlaceSearchUiState(
  * Typing is debounced and short queries are ignored, because every call costs money. A pick fetches
  * the details with the same session token, which is what makes Google bill one session rather than
  * one request per keystroke. A failed call is tried again a couple of times, then shown with a
- * button to try once more: a spot is never saved half-made because Google did not answer.
+ * button to try once more. Every spot saved here is a place Google picked, with its id and a Maps
+ * link pinned to it; there is no way to save a typed name on its own.
  */
 class PlaceSearchViewModel(
     private val target: PlaceSearchTarget,
@@ -138,7 +126,7 @@ class PlaceSearchViewModel(
     private val state = MutableStateFlow(
         PlaceSearchUiState(
             query = target.prefillName,
-            manual = !search.isConfigured,
+            noKey = !search.isConfigured,
             needsHome = needsHome,
             // Preselected so a spot can be filed without a decision when nothing is known about it.
             country = if (needsHome) countryOrDefault(target.knownIsoCode) else null,
@@ -159,9 +147,6 @@ class PlaceSearchViewModel(
     private var failedPick: PlacePrediction? = null
 
     init {
-        if (!search.isConfigured) {
-            state.update { it.copy(manualReason = ManualReason.NO_KEY) }
-        }
         state.value.country?.let { loadKnownPlaces(it.isoCode) }
         loadBias()
         observeQuery()
@@ -227,30 +212,6 @@ class PlaceSearchViewModel(
         viewModelScope.launch {
             state.update { it.copy(saving = true) }
             onSaved(save(pending))
-        }
-    }
-
-    /** Saves a typed name with no coordinates, which the Maps link handles as a text query. */
-    fun saveManually(onSaved: (String) -> Unit) {
-        val current = state.value
-        if (!current.canSaveManually) return
-        viewModelScope.launch {
-            state.update { it.copy(saving = true) }
-            val name = current.query.trim().ifEmpty { GENERAL_CITY_NAME }
-            // Coordinates from a Maps link survive even when the name was typed by hand.
-            val home = homeOf(current)
-            val id = spotRepository.add(
-                cityId = home.cityId,
-                countryId = home.countryId,
-                name = name,
-                lat = target.knownLat,
-                lng = target.knownLng,
-                address = target.knownAddress,
-                mapsUrl = target.knownMapsUrl,
-                type = current.type,
-                notes = current.notes,
-            )
-            onSaved(id)
         }
     }
 
@@ -341,7 +302,7 @@ class PlaceSearchViewModel(
     }
 
     private suspend fun runSearch(query: String) {
-        if (state.value.manual) return
+        if (state.value.noKey) return
         // A new search replaces whatever failed before it, including a pick that did not load.
         failedPick = null
         if (query.length < MIN_QUERY_CHARS) {

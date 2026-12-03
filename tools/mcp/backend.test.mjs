@@ -32,12 +32,30 @@ function fakeD1() {
   };
 }
 
-/** Google, as far as the Worker asks it: one place with hours, and a geocoder that knows Bled. */
+/**
+ * Google, as far as the Worker asks it: one place with hours, a geocoder that knows Bled, and a
+ * place search that finds anything in Bled but nothing called Nowhere.
+ */
 function fakeGoogle(calls) {
-  return async (address) => {
+  return async (address, init = {}) => {
     const url = String(address);
     if (url === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({ keys: [googleSigning.jwk] });
     calls.push(url);
+    if (url === 'https://places.googleapis.com/v1/places:searchText') {
+      const { textQuery } = JSON.parse(init.body);
+      if (textQuery.includes('Nowhere')) return Response.json({});
+      return Response.json({
+        places: [{
+          id: `id-${textQuery.split(',')[0].replace(/\W+/g, '-')}`,
+          location: { latitude: 46.37, longitude: 14.1 },
+          formattedAddress: `${textQuery}, Slovenia`,
+          addressComponents: [
+            { longText: 'Bled', shortText: 'Bled', types: ['locality'] },
+            { longText: 'Slovenia', shortText: 'SI', types: ['country'] },
+          ],
+        }],
+      });
+    }
     if (url.startsWith('https://places.googleapis.com/v1/places/')) {
       return Response.json({
         regularOpeningHours: {
@@ -274,6 +292,13 @@ test('the connector adds a place, and the phones see it', async () => {
   assert.equal(changes.Cities[0].name, 'Bled');
   assert.equal(changes.Spots[0].parentCityId, changes.Cities[0].id);
   assert.equal(changes.Spots[0].createdBy, 'claude');
+  // Found on Google Maps, so the spot carries the place itself and a link pinned to it.
+  assert.equal(changes.Spots[0].googlePlaceId, 'id-Bled-Castle');
+  assert.equal(changes.Spots[0].lat, '46.37');
+  assert.equal(
+    changes.Spots[0].mapsUrl,
+    'https://www.google.com/maps/search/?api=1&query=46.37%2C14.1&query_place_id=id-Bled-Castle',
+  );
   assert.equal(changes.Links.length, 1);
   assert.equal(changes.Links[0].source, 'INSTAGRAM');
 
@@ -285,6 +310,22 @@ test('the connector adds a place, and the phones see it', async () => {
 
   assert.match(await tool('create_route', { city: 'Bled', name: 'Morning', stops: ['Bled Castle'] }), /Created the route Morning/);
   assert.match(await tool('list_plans', {}), /Morning \(Bled\) — 1 stop/);
+});
+
+test('a place Google Maps cannot find is not added, and lookups stop at the monthly limit', async () => {
+  const { api, tool, calls } = start({ PLACES_MONTHLY_LIMIT: '2' });
+  assert.equal(
+    await tool('add_places', { places: [{ spot: 'Nowhere Inn' }] }),
+    'failed: Google Maps has no place for "Nowhere Inn": Nowhere Inn',
+  );
+  assert.equal((await api({ action: 'pull', since: 0 })).changes.Spots, undefined);
+
+  assert.equal(await tool('add_places', { places: [{ spot: 'Bled Castle' }] }), 'done: Bled Castle');
+  const searches = () => calls.filter((u) => u.endsWith(':searchText')).length;
+  assert.equal(searches(), 2);
+  assert.match(await tool('add_places', { places: [{ spot: 'Vintgar Gorge' }] }), /lookups are used up/);
+  assert.equal(searches(), 2, 'Google is not asked once the limit is reached');
+  assert.match(await tool('usage_report', {}), /free 5,000: 3 \(limit 2\)/);
 });
 
 test('a second place in a city goes above the first, and the city stays on top', async () => {

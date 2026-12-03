@@ -25,21 +25,20 @@ import kotlinx.coroutines.launch
 private const val TAG = "ShareViewModel"
 
 /**
- * A place shared from Maps, ready to become a spot.
+ * A place shared from Maps, ready to be searched for on Google and saved as a spot.
  *
  * The name is the place's own name rather than its address: Maps puts the name on the first line of
- * what it shares, and the address on the second, which is exactly the split a spot wants.
+ * what it shares, and the address on the second. The name starts the search, and the coordinates
+ * put the shared place at the top of it.
  */
 data class SharedSpot(
     val name: String,
-    val address: String,
     /** Guessed from the address, so the city field arrives filled in. */
     val cityName: String,
     /** ISO code of the country, so a place abroad does not land under home. */
     val isoCode: String,
     val lat: Double?,
     val lng: Double?,
-    val mapsUrl: String,
 )
 
 /** A pick, as the repositories want it: the one id it is, every other one empty. */
@@ -170,13 +169,10 @@ class ShareViewModel(
             ShareState.CreatingSpot(
                 SharedSpot(
                     name = name,
-                    address = address,
                     cityName = cityName,
                     isoCode = isoCode,
                     lat = place.lat,
                     lng = place.lng,
-                    // The link people actually shared, kept whole rather than rebuilt from coordinates.
-                    mapsUrl = resolved.url,
                 ),
             )
         }

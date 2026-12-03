@@ -59,13 +59,12 @@ fun ShareDialog(
             onClose = onClose,
         )
 
-        // A Maps link goes straight to creating a spot; no link row is written for it.
+        // A Maps link goes straight to creating a spot; no link row is written for it. The place is
+        // still picked from Google, so the spot keeps Google's id and a link pinned to the place.
         is ShareState.CreatingSpot -> PlaceSearchSheet(
             prefillName = current.spot.name,
             knownLat = current.spot.lat,
             knownLng = current.spot.lng,
-            knownAddress = current.spot.address,
-            knownMapsUrl = current.spot.mapsUrl,
             knownCityName = current.spot.cityName,
             knownIsoCode = current.spot.isoCode,
             onDismiss = onClose,

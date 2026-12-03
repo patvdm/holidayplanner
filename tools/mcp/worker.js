@@ -16,7 +16,7 @@
  *   GOOGLE_CLIENT_ID  the Web client ID people sign in to with Google (not a secret; a plain variable is fine)
  *   OWNER_EMAILS   Google addresses, comma-separated, that get the home circle (everything saved before sign-in)
  *   GOOGLE_KEY     a Google Maps key for server use (Places API (New) and Geocoding API), for
- *                  opening hours and for locating places added through the connector
+ *                  opening hours, for finding places added through the connector, and for their cities
  *
  * Optional plain variables:
  *   CONNECTOR_CIRCLES    ids of circles, comma-separated, that the connector may work in besides the home
@@ -25,6 +25,7 @@
  *                        Google Play signs with; the release and debug keys are known already
  *   CONTACT_EMAIL        the address shown on the home and privacy pages for questions and deletion requests
  *   HOURS_MONTHLY_LIMIT  opening-hours lookups allowed per month (default 950; Google gives 1,000 free)
+ *   PLACES_MONTHLY_LIMIT connector places looked up on Google per month (default 4,500; Google gives 5,000 free)
  *   TESTERS_URL          the Google Group of the Play closed test (https://groups.google.com/g/...); with it,
  *                        an invitation page walks a newcomer through joining the test and installing
  *
@@ -46,8 +47,8 @@ const TOOLS = [
       'Use when the user asks to add, save or remember a place, restaurant or hotel for their travels. ' +
       'One entry per real place; a line naming several things becomes several entries. Word `spot` the way ' +
       'Google Maps would find it. `city` is the town the user would look under in the app. Put the reason it is ' +
-      'worth going, seasons, and anything looked up into `notes`. Returns one result per place: done, exists, ' +
-      'or why it failed.',
+      'worth going, seasons, and anything looked up into `notes`. Every place is found on Google Maps first, and ' +
+      'one Google Maps cannot find is not added. Returns one result per place: done, exists, or why it failed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2064,7 +2065,8 @@ const KIND_NOTES = {
   hours: 'opening-hours lookups that reached Google',
   hours_cached: 'opening hours answered from memory (free)',
   hours_sdk: 'opening-hours lookups a phone made directly, outside the limit',
-  geocode: 'places located for the connector',
+  geocode: 'cities located for the connector',
+  places: 'places the connector found on Google Maps by name',
 };
 
 async function usageReport(args, env) {
@@ -2075,7 +2077,9 @@ async function usageReport(args, env) {
     .prepare('SELECT day, device, version, kind, user, count FROM usage WHERE day LIKE ?1 ORDER BY day')
     .bind(`${month}-%`)
     .all();
-  const charged = await env.DB.prepare('SELECT value FROM counters WHERE key = ?1').bind(`hours:${month}`).first('value');
+  const counted = (key) => env.DB.prepare('SELECT value FROM counters WHERE key = ?1').bind(`${key}:${month}`).first('value');
+  const charged = await counted('hours');
+  const searched = await counted('places');
   const people = await pull(env.DB, { since: 0, tables: ['Users'] }, SHARED);
   const nameOf = (id) => ((people.changes.Users || []).find((u) => u.id === id) || {}).name || (id ? 'someone' : 'nobody signed in');
 
@@ -2092,6 +2096,7 @@ async function usageReport(args, env) {
 
   const lines = [`Usage in ${month}`];
   lines.push(`Opening-hours lookups counted towards Google's free 1,000: ${charged || 0} (limit ${hoursLimit(env)})`);
+  lines.push(`Connector place lookups counted towards Google's free 5,000: ${searched || 0} (limit ${placesLimit(env)})`);
   if (found.results.length === 0) {
     lines.push('No phone has reported anything for this month.');
     return toolText(lines.join('\n'));
@@ -2194,7 +2199,7 @@ async function inbox(env, body, caller = SHARED) {
     }))
     .filter((e) => e.spot || e.city || e.country);
   const loaded = await pull(env.DB, { since: 0, tables: INBOX_TABLES }, caller);
-  const book = { env, author: text(body.by) || 'import', tables: {}, changed: {}, located: 0 };
+  const book = { env, author: text(body.by) || 'import', tables: {}, changed: {}, located: 0, searched: 0 };
   for (const t of INBOX_TABLES) book.tables[t] = (loaded.changes[t] || []).filter((r) => r.deleted !== 'true');
 
   const results = [];
@@ -2219,9 +2224,11 @@ async function inbox(env, body, caller = SHARED) {
     if (pushed.errors.length) return { ok: false, error: `could not save: ${JSON.stringify(pushed.errors)}` };
   }
   const now = Date.now();
-  if (book.located) {
-    await countUsage(env.DB, { device: 'worker', version: '', user: '' }, [{ day: utcDay(now), kind: 'geocode', count: book.located }]);
-  }
+  const counts = [
+    { day: utcDay(now), kind: 'geocode', count: book.located },
+    { day: utcDay(now), kind: 'places', count: book.searched },
+  ].filter((c) => c.count > 0);
+  if (counts.length) await countUsage(env.DB, { device: 'worker', version: '', user: '' }, counts);
   return { ok: true, serverTime: now, results };
 }
 
@@ -2242,8 +2249,9 @@ async function importOne(entry, book) {
   const { Countries, Cities, Spots } = book.tables;
   const spotName = entry.spot || entry.city || entry.country;
   const query = [entry.spot, entry.city, entry.country].filter(Boolean).join(', ');
-  const geo = await geocode(book, query);
-  if (!geo) return `failed: could not locate "${query}"`;
+  // The spot is kept only as a place Google Maps knows, so its link always leads to that place.
+  const geo = await findPlace(book, query);
+  if (!geo) return `failed: Google Maps has no place for "${query}"`;
   if (!geo.isoCode) return `failed: no country found for "${query}"`;
   const countryName = entry.country || geo.countryName || geo.isoCode;
 
@@ -2274,9 +2282,9 @@ async function importOne(entry, book) {
   const isMapsLink = /google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(link);
   const priority = parsePriority(entry.priority);
   const spot = inboxRow(book, 'Spots', now, {
-    parentCityId: city.id, name: spotName, type: parseType(entry.type), googlePlaceId: '',
-    lat: entry.spot ? String(geo.lat) : '', lng: entry.spot ? String(geo.lng) : '', address: geo.address || '',
-    mapsUrl: isMapsLink ? link : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`,
+    parentCityId: city.id, name: spotName, type: parseType(entry.type), googlePlaceId: geo.placeId,
+    lat: String(geo.lat), lng: String(geo.lng), address: geo.address || '',
+    mapsUrl: isMapsLink ? link : placeMapsUrl(geo),
     notes: entry.notes, status: 'UNVISITED',
     sortKey: topSortKey(Spots, (r) => r.parentCityId === city.id && (r.priority === 'HIGH') === (priority === 'HIGH')),
     priority, imageUrl: '', parentCountryId: '', marks: '', openingHours: '', imageSource: '',
@@ -2291,6 +2299,58 @@ async function importOne(entry, book) {
   }
   return 'done';
 }
+
+const placesLimit = (env) => Number(env.PLACES_MONTHLY_LIMIT) || 4500;
+
+/**
+ * The place Google Maps finds for a name, with its id, where it is, and which country and city it
+ * is in. Null when Google finds nothing. A month's lookups stop at the limit rather than run into
+ * Google's paid tier, counted before Google is asked as the opening hours are.
+ */
+async function findPlace(book, query) {
+  const key = (book.env.GOOGLE_KEY || '').trim();
+  if (!key) throw new Error('GOOGLE_KEY is not set on the Worker, so places cannot be found');
+  const used = await book.env.DB
+    .prepare('INSERT INTO counters (key, value) VALUES (?1, 1) ON CONFLICT (key) DO UPDATE SET value = value + 1 RETURNING value')
+    .bind(`places:${billingMonth(Date.now())}`)
+    .first('value');
+  if (used > placesLimit(book.env)) {
+    throw new Error(`this month's ${placesLimit(book.env)} Google Maps lookups are used up; try again next month`);
+  }
+  book.searched++;
+  const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': key,
+      'X-Goog-FieldMask': 'places.id,places.location,places.formattedAddress,places.addressComponents',
+    },
+    body: JSON.stringify({ textQuery: query, pageSize: 1 }),
+  });
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const why = (answer.error && answer.error.message) || `HTTP ${response.status}`;
+    throw new Error(`Google Maps could not be asked: ${why}`);
+  }
+  const hit = (answer.places || [])[0];
+  if (!hit || !hit.id || !hit.location) return null;
+  const out = { placeId: hit.id, lat: hit.location.latitude, lng: hit.location.longitude, address: hit.formattedAddress || '' };
+  const parts = hit.addressComponents || [];
+  const partOf = (...types) => parts.find((p) => (p.types || []).some((t) => types.includes(t)));
+  const land = partOf('country');
+  if (land) {
+    out.isoCode = String(land.shortText).toUpperCase();
+    out.countryName = land.longText;
+  }
+  const town = partOf('locality', 'postal_town') || partOf('administrative_area_level_2');
+  if (town) out.cityName = town.longText;
+  return out;
+}
+
+/** The link the app builds for a place picked from Google: its point, pinned to the exact place. */
+const placeMapsUrl = (place) =>
+  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.lat},${place.lng}`)}` +
+  `&query_place_id=${encodeURIComponent(place.placeId)}`;
 
 /** Google's geocoder, which also says which country and city a place is in. Null when it has no idea. */
 async function geocode(book, query) {
