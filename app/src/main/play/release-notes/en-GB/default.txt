@@ -1,0 +1,5 @@
+• Trip notes live on the trip: one line for a moment, one picker for dates
+• The notes editor uses the full width of the screen
+• Clocks show the offset and time zone, e.g. UTC+1 · CET
+• New places always come from Google Maps, with a link to the exact place
+• If Google can't be reached while adding a place, it retries and offers Try again
