@@ -78,8 +78,8 @@ private data class Match(val pick: PlacePick, val primary: String, val secondary
  * spots and cities alike, and those are listed above Google's suggestions: a photo of somewhere
  * you already have is filed with one tap, and somewhere new is one tap further.
  *
- * The search is the fast path, but it is never the only path: with no API key, no connection, or a
- * spent quota, the same sheet lets the name be typed and saves a row without coordinates.
+ * When Google cannot be reached the sheet says so and offers to try again, rather than saving a
+ * spot without Google's details. Only a build with no API key at all falls back to typing a name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -185,9 +185,11 @@ private fun SearchStep(
         ) {
             Text(stringResource(R.string.action_add))
         }
+    } else if (state.failed) {
+        SearchFailed(state.errorDetail, viewModel::retry)
     } else {
         Results(state, viewModel, onPickExisting)
-        if (state.query.isNotBlank()) {
+        if (state.query.isNotBlank() && !state.searching) {
             TextButton(onClick = { viewModel.saveManually(onSaved) }, enabled = state.canSaveManually) {
                 Text(stringResource(R.string.place_search_use_typed))
             }
@@ -203,14 +205,29 @@ private fun ManualNotice(state: PlaceSearchUiState) {
         text = stringResource(
             when (reason) {
                 ManualReason.NO_KEY -> R.string.place_search_no_key
-                ManualReason.SEARCH_FAILED -> R.string.place_search_failed
             },
         ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,
     )
-    state.errorDetail?.let {
+}
+
+/**
+ * Google did not answer after a few tries. Nothing is offered in its place: a spot without Google's
+ * details is not worth saving, so the only way on is to try again or close the sheet.
+ */
+@Composable
+private fun SearchFailed(detail: String?, onRetry: () -> Unit) {
+    Text(
+        text = stringResource(R.string.place_search_failed),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
+    detail?.let {
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+    }
+    Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.action_try_again))
     }
 }
 

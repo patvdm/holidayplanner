@@ -75,7 +75,7 @@
     <string name="place_search_yours">Already saved</string>
     <string name="place_search_new">Add a new spot</string>
     <string name="place_search_no_key">No Places key is set up yet, so type the name instead.</string>
-    <string name="place_search_failed">Search is unavailable right now, so type the name instead.</string>
+    <string name="place_search_failed">Couldn\'t reach Google Places. Check your connection and try again.</string>
     <string name="place_search_use_typed">Use the name I typed</string>
     <string name="place_search_filed_under">Filed under %1$s</string>
     <string name="place_search_change_place">City or region</string>
@@ -233,6 +233,7 @@
 
     <string name="action_clear">Clear</string>
     <string name="action_close">Close</string>
+    <string name="action_try_again">Try again</string>
     <string name="trips_add">New trip</string>
     <string name="trips_empty">No trips yet. Start one with the button below.</string>
     <string name="trips_no_dates">No dates yet</string>

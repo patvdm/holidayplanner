@@ -21,7 +21,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -31,6 +33,10 @@ import kotlinx.coroutines.launch
 
 private const val DEBOUNCE_MS = 300L
 private const val MIN_QUERY_CHARS = 2
+
+/** Calls to Google before a failure is shown, with a growing pause between them. */
+private const val ATTEMPTS = 3
+private const val RETRY_PAUSE_MS = 1_000L
 
 /**
  * Where the spot being added goes. [cityId] is the place being viewed; when it is empty the spot
@@ -70,16 +76,20 @@ private data class SpotHomeIds(val cityId: String = "", val countryId: String = 
 /** Why the sheet dropped to typing a name. The screen turns this into wording. */
 enum class ManualReason {
     NO_KEY,
-    SEARCH_FAILED,
 }
 
 data class PlaceSearchUiState(
     val query: String = "",
     val predictions: List<PlacePrediction> = emptyList(),
     val searching: Boolean = false,
-    /** True when there is no key, or the API refused. The person types a name instead. */
+    /** True only when there is no key at all. The person types a name instead. */
     val manual: Boolean = false,
     val manualReason: ManualReason? = null,
+    /**
+     * Google could not be reached even after a few tries. The sheet offers to try again rather than
+     * saving a spot without Google's details.
+     */
+    val failed: Boolean = false,
     /** The raw failure from Google, shown as a detail line. Not user-facing wording. */
     val errorDetail: String? = null,
     val pending: PendingPick? = null,
@@ -110,8 +120,8 @@ data class PlaceSearchUiState(
  *
  * Typing is debounced and short queries are ignored, because every call costs money. A pick fetches
  * the details with the same session token, which is what makes Google bill one session rather than
- * one request per keystroke. Any refusal switches the sheet to manual entry rather than failing,
- * so a spot can always be added.
+ * one request per keystroke. A failed call is tried again a couple of times, then shown with a
+ * button to try once more: a spot is never saved half-made because Google did not answer.
  */
 class PlaceSearchViewModel(
     private val target: PlaceSearchTarget,
@@ -141,6 +151,12 @@ class PlaceSearchViewModel(
     private val session: PlacesSession = search.newSession()
     private var biasLat: Double? = target.knownLat
     private var biasLng: Double? = target.knownLng
+
+    /** Bumped to run the current search again after it failed. */
+    private val retries = MutableStateFlow(0)
+
+    /** The suggestion whose details failed to load, so trying again picks it again. */
+    private var failedPick: PlacePrediction? = null
 
     init {
         if (!search.isConfigured) {
@@ -179,24 +195,25 @@ class PlaceSearchViewModel(
     }
 
     fun pick(prediction: PlacePrediction) {
+        failedPick = null
         viewModelScope.launch {
-            state.update { it.copy(searching = true) }
-            search.details(prediction.googlePlaceId, session).fold(
+            state.update { it.copy(searching = true, failed = false, errorDetail = null) }
+            withRetries { search.details(prediction.googlePlaceId, session) }.fold(
                 onSuccess = { details ->
                     state.update { it.copy(searching = false, pending = pendingFor(prediction, details)) }
                 },
                 onFailure = { error ->
-                    state.update {
-                        it.copy(
-                            searching = false,
-                            manual = true,
-                            manualReason = ManualReason.SEARCH_FAILED,
-                            errorDetail = error.message,
-                        )
-                    }
+                    failedPick = prediction
+                    state.update { it.copy(searching = false, failed = true, errorDetail = error.message) }
                 },
             )
         }
+    }
+
+    /** Tries whatever failed again: the place that was picked, or else the search itself. */
+    fun retry() {
+        val prediction = failedPick
+        if (prediction != null) pick(prediction) else retries.update { it + 1 }
     }
 
     fun cancelPick() {
@@ -318,32 +335,40 @@ class PlaceSearchViewModel(
             queryFlow.debounce(DEBOUNCE_MS)
                 .map(String::trim)
                 .distinctUntilChanged()
+                .combine(retries) { query, _ -> query }
                 .collectLatest { query -> runSearch(query) }
         }
     }
 
     private suspend fun runSearch(query: String) {
         if (state.value.manual) return
+        // A new search replaces whatever failed before it, including a pick that did not load.
+        failedPick = null
         if (query.length < MIN_QUERY_CHARS) {
-            state.update { it.copy(predictions = emptyList(), searching = false) }
+            state.update { it.copy(predictions = emptyList(), searching = false, failed = false, errorDetail = null) }
             return
         }
-        state.update { it.copy(searching = true) }
-        search.predictions(query, session, biasLat, biasLng, target.knownIsoCode).fold(
+        state.update { it.copy(searching = true, failed = false, errorDetail = null) }
+        withRetries { search.predictions(query, session, biasLat, biasLng, target.knownIsoCode) }.fold(
             onSuccess = { found ->
-                state.update { it.copy(predictions = found, searching = false, errorDetail = null) }
+                state.update { it.copy(predictions = found, searching = false) }
             },
             onFailure = { error ->
                 state.update {
-                    it.copy(
-                        searching = false,
-                        manual = true,
-                        manualReason = ManualReason.SEARCH_FAILED,
-                        errorDetail = error.message,
-                        predictions = emptyList(),
-                    )
+                    it.copy(searching = false, failed = true, errorDetail = error.message, predictions = emptyList())
                 }
             },
         )
+    }
+
+    /** A dropped connection or a moment of throttling usually clears within a couple of seconds. */
+    private suspend fun <T> withRetries(call: suspend () -> Result<T>): Result<T> {
+        var outcome = call()
+        for (attempt in 1 until ATTEMPTS) {
+            if (outcome.isSuccess) break
+            delay(RETRY_PAUSE_MS * attempt)
+            outcome = call()
+        }
+        return outcome
     }
 }
